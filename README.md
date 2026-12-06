@@ -47,10 +47,11 @@ cp .env.example .env
 | `STORAGE_DIR` | Direktori data SQLite & media (default `./data`) |
 | `FFMPEG_PATH` | Path binary ffmpeg untuk transcode HEVC → H.264 |
 
-> Catatan: saat ini kunci API dimuat dari database internal (settings key
-> `dracin_api_key`) dan fallback env var `DRAMA_BUZZ_API_KEY` sedang
-> disiapkan. Sampai fallback itu selesai, isi kunci lewat panel admin
-> aplikasi ("Hubungkan API Key").
+> Catatan: server standalone (`server.mjs`) membaca `DRAMA_BUZZ_API_KEY`
+> dari env var dan me-seed-nya ke database internal (settings key
+> `dracin_api_key`) saat startup bila database belum punya kunci. Jadi di
+> deployment, kunci cukup diisi lewat env var — tidak perlu lewat panel
+> admin aplikasi ("Hubungkan API Key").
 
 ## Keamanan
 
