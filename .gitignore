@@ -1,0 +1,42 @@
+# Dependensi
+node_modules/
+bun.lockb
+
+# Build output
+dist/
+client/dist/
+client/dist-cvm/
+server/dist/
+.space-build/
+.space-build-cvm/
+*.tsbuildinfo
+client/.tsbuildinfo.client
+server/.tsbuildinfo.server
+
+# Environment & secrets — JANGAN PERNAH commit kunci API
+.env
+.env.*
+!.env.example
+
+# Database & storage lokal
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+data/
+blobs/
+storage/
+media/
+
+# Cache & tooling
+.bun-cache/
+.harness/
+.space-build*
+audits/
+
+# Binary & aset lokal
+ffmpeg
+ffmpeg.exe
+icon.webp

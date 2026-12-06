@@ -1,0 +1,3743 @@
+import { useEffect, useRef, useState } from "react";
+import {
+keepPreviousData,
+useMutation,
+useQuery,
+useQueryClient,
+} from "@tanstack/react-query";
+import Hls, {
+type LoaderCallbacks,
+type LoaderConfiguration,
+type LoaderContext,
+type LoaderStats,
+} from "hls.js";
+import {
+AlertTriangle,
+Bookmark,
+BookmarkCheck,
+CalendarClock,
+Captions,
+CheckCircle2,
+ChevronLeft,
+Clapperboard,
+Clock,
+Crown,
+Download,
+Gauge,
+History as HistoryIcon,
+Home,
+KeyRound,
+LayoutGrid,
+Loader2,
+Lock,
+Play,
+PlugZap,
+RefreshCw,
+Search,
+Settings as SettingsIcon,
+Star,
+Trash2,
+Volume2,
+WifiOff,
+} from "lucide-react";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
+import { api, type ApiResponse } from "./api";
+
+const FIELDS = actionFields<typeof Actions>();
+
+type DramaItem = ApiResponse<typeof api, "searchDramas">["items"][number];
+type Subscription = ApiResponse<typeof api, "getSubscription">;
+
+// Fallback provider list, used only until the live DramaBuzz directory
+// (getProviders) loads or when it cannot be reached. The real picker shows
+// every platform DramaBuzz lists — see App. Totals are the same verified
+// catalog totals the server reports (see PROVIDER_TOTAL_TITLES); null
+// means the total cannot be determined.
+const FALLBACK_PROVIDERS: {
+  slug: string;
+  name: string;
+  status: string;
+  capability: string;
+  totalCount: number | null;
+  totalApprox: boolean;
+}[] = [
+  { slug: "dramabox", name: "DramaBox", status: "active", capability: "playable", totalCount: 1732, totalApprox: false },
+  { slug: "shortmax", name: "ShortMax", status: "active", capability: "playable", totalCount: 104, totalApprox: false },
+  { slug: "netshort", name: "NetShort", status: "active", capability: "playable", totalCount: 3567, totalApprox: false },
+  { slug: "dramawave", name: "DramaWave", status: "active", capability: "playable", totalCount: 60, totalApprox: false },
+  { slug: "goodshort", name: "GoodShort", status: "active", capability: "playable", totalCount: 300, totalApprox: false },
+];
+
+// Provider picker groups, in display order: playable first so customers
+// land on a provider that actually plays, then catalog-only, then the
+// broken / maintenance / coming ones — still listed, clearly labelled,
+// never hidden.
+const PROVIDER_GROUPS: { capability: string; label: string; suffix: string }[] = [
+  { capability: "playable", label: "Bisa diputar", suffix: "" },
+  { capability: "catalog", label: "Hanya katalog", suffix: " · hanya katalog" },
+  { capability: "broken", label: "Sedang bermasalah", suffix: " · bermasalah" },
+  { capability: "maintenance", label: "Maintenance", suffix: " · maintenance" },
+  { capability: "coming", label: "Segera hadir", suffix: " · segera hadir" },
+];
+
+// Display names for every provider slug, filled from the live directory by
+// App so detail/watch screens can label dramas from any provider.
+const providerNames = new Map<string, string>(
+  FALLBACK_PROVIDERS.map((p) => [p.slug, p.name]),
+);
+
+// The genre categories of one provider, from the server's scan of that
+// provider's REAL catalog (PineDrama: its native category list; others:
+// the tags counted on its catalog pages). Names are the provider's own
+// tag names, so every chip leads to videos that actually carry that
+// genre — there is no fixed genre list that could drift out of sync
+// with a provider's catalog.
+function useProviderCategories(provider: string) {
+  const q = useQuery({
+    queryKey: ["categories", provider],
+    queryFn: () => api.getCategories({ provider }),
+    staleTime: 5 * 60 * 1000,
+  });
+  return q.data?.status === "ok" ? q.data.categories : [];
+}
+
+type View =
+  | { name: "home" }
+  | { name: "browse" }
+  | { name: "search" }
+  | { name: "favorites" }
+  | { name: "subscribe" }
+  | { name: "settings" }
+  | { name: "genre"; genre: string }
+  | {
+      name: "detail";
+      provider: string;
+      dramaId: string;
+      fallback: DramaItem | null;
+    }
+  | {
+      name: "watch";
+      provider: string;
+      dramaId: string;
+      title: string;
+      cover: string | null;
+      episode: number;
+    };
+
+function providerName(slug: string): string {
+  return providerNames.get(slug) ?? slug;
+}
+
+// Total judul katalog satu provider, diformat dengan pemisah ribuan titik
+// ("2.412 judul"). "~" untuk total kira-kira (FreeReels hanya memutar
+// ~25 judul); bila totalnya tidak bisa ditentukan, label jujur —
+// jangan pernah mengarang angka.
+function formatIdNumber(n: number): string {
+  return n.toLocaleString("id-ID");
+}
+
+function providerTotalSuffix(p: {
+  totalCount: number | null;
+  totalApprox: boolean;
+}): string {
+  if (p.totalCount == null) return " · total tidak dilaporkan provider";
+  return ` · ${p.totalApprox ? "~" : ""}${formatIdNumber(p.totalCount)} judul`;
+}
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+// Indonesian display names for the language codes the providers use
+// ("id-ID", "id_ID", "en-US", …), keyed by primary subtag.
+const LANG_LABELS_ID: Record<string, string> = {
+  id: "Bahasa Indonesia",
+  in: "Bahasa Indonesia",
+  en: "Bahasa Inggris",
+  ms: "Bahasa Melayu",
+  zh: "Bahasa Mandarin",
+  ko: "Bahasa Korea",
+  ja: "Bahasa Jepang",
+  th: "Bahasa Thailand",
+  vi: "Bahasa Vietnam",
+  es: "Bahasa Spanyol",
+  pt: "Bahasa Portugis",
+  fr: "Bahasa Prancis",
+  de: "Bahasa Jerman",
+  it: "Bahasa Italia",
+  ar: "Bahasa Arab",
+  hi: "Bahasa Hindi",
+  tr: "Bahasa Turki",
+  ru: "Bahasa Rusia",
+  bn: "Bahasa Bengali",
+  te: "Bahasa Telugu",
+  ta: "Bahasa Tamil",
+  pl: "Bahasa Polandia",
+  ro: "Bahasa Rumania",
+  el: "Bahasa Yunani",
+  nl: "Bahasa Belanda",
+  sv: "Bahasa Swedia",
+  da: "Bahasa Denmark",
+  nb: "Bahasa Norwegia",
+  no: "Bahasa Norwegia",
+  hu: "Bahasa Hungaria",
+  uk: "Bahasa Ukraina",
+  cs: "Bahasa Ceko",
+  fil: "Bahasa Filipino",
+  tl: "Bahasa Filipino",
+};
+
+function langLabel(code: string, fallback?: string): string {
+  const primary = code.toLowerCase().replace("_", "-").split("-")[0] ?? "";
+  return LANG_LABELS_ID[primary] ?? fallback ?? code;
+}
+
+function isIndonesianLang(code: string): boolean {
+  const primary = code.toLowerCase().replace("_", "-").split("-")[0] ?? "";
+  return primary === "id" || primary === "in";
+}
+
+// ---------------------------------------------------------------------------
+// Server-proxied playback (hls.js loader)
+// ---------------------------------------------------------------------------
+//
+// The browser never connects to a DramaBuzz provider host. For HLS, every
+// request hls.js makes — playlists, segments, keys, audio renditions —
+// goes through this loader, which asks the artifact server to fetch the
+// bytes (proxyMediaSegment action, scoped to the episode's media
+// session). Direct media files and native-HLS playback use files the
+// server prepared on this site's own origin instead (see Player).
+
+function base64ToBytes(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function emptyLoaderStats(): LoaderStats {
+  return {
+    aborted: false,
+    loaded: 0,
+    retry: 0,
+    total: 0,
+    chunkCount: 0,
+    bwEstimate: 0,
+    loading: { start: 0, first: 0, end: 0 },
+    parsing: { start: 0, end: 0 },
+    buffering: { start: 0, first: 0, end: 0 },
+  };
+}
+
+// Whether this browser can decode HEVC/H.265 in a <video> element /
+// MSE. Some providers (iDrama) serve their best rendition as HEVC
+// with an H.264 alternative; the server uses this hint to serve a
+// rendition the browser can actually play instead of one that
+// stalls the player on browsers without HEVC decode.
+function browserSupportsHevc(): boolean {
+  try {
+    if (
+      typeof MediaSource !== "undefined" &&
+      MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L93.B0"')
+    ) {
+      return true;
+    }
+    const v = document.createElement("video");
+    return v.canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0"') !== "";
+  } catch {
+    return false;
+  }
+}
+
+function makeProxyLoader(session: string) {
+  return class ProxyLoader {
+    context: LoaderContext | null = null;
+    stats: LoaderStats = emptyLoaderStats();
+    private aborted = false;
+
+    destroy(): void {
+      this.aborted = true;
+    }
+
+    abort(): void {
+      this.aborted = true;
+    }
+
+    load(
+      context: LoaderContext,
+      _config: LoaderConfiguration,
+      callbacks: LoaderCallbacks<LoaderContext>,
+    ): void {
+      this.context = context;
+      const stats = this.stats;
+      stats.loading.start = performance.now();
+      api
+        .proxyMediaSegment({ session, url: context.url })
+        .then((res) => {
+          if (this.aborted) return;
+          if (res.status !== "ok" || res.dataBase64 == null) {
+            callbacks.onError(
+              { code: 0, text: res.message ?? "Proxy media gagal." },
+              context,
+              null,
+              stats,
+            );
+            return;
+          }
+          let bytes = base64ToBytes(res.dataBase64);
+          // Playlists that use EXT-X-BYTERANGE ask for a slice of one
+          // file; the proxy returns the whole file, so cut the slice
+          // here to match what a Range response would have delivered.
+          if (context.rangeStart !== undefined || context.rangeEnd !== undefined) {
+            bytes = bytes.subarray(
+              context.rangeStart ?? 0,
+              context.rangeEnd ?? bytes.length,
+            );
+          }
+          const end = performance.now();
+          stats.loading.first = end;
+          stats.loading.end = end;
+          stats.loaded = bytes.byteLength;
+          stats.total = bytes.byteLength;
+          stats.chunkCount = 1;
+          const data =
+            context.responseType === "arraybuffer"
+              ? (bytes.buffer as ArrayBuffer)
+              : new TextDecoder().decode(bytes);
+          callbacks.onSuccess(
+            { url: context.url, data, code: 200 },
+            stats,
+            context,
+            null,
+          );
+        })
+        .catch(() => {
+          if (this.aborted) return;
+          callbacks.onError(
+            { code: 0, text: "Proxy media tidak terjangkau." },
+            context,
+            null,
+            stats,
+          );
+        });
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Episode download
+// ---------------------------------------------------------------------------
+//
+// Downloads are prepared entirely on the server: a direct MP4 is copied
+// into this site's own storage (prepareMediaFile), an HLS episode is
+// assembled there into one file (prepareHlsDownload). The button then
+// becomes a plain download link to that file — no in-browser fetch/blob
+// assembly, which is what kept failing on phones.
+
+type DownloadInfo = {
+  downloadUrl: string | null;
+  downloadKind: "mp4" | "hls" | null;
+  streamUrl: string | null;
+  mediaSession: string | null;
+};
+
+function episodeFilename(title: string, label: string, ext: string): string {
+  const clean = title.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+  return `${clean || "Drama"} - ${label}.${ext}`;
+}
+
+// Starts the browser's own download manager for a file that already lives
+// on this site's server.
+function triggerDownload(fileUrl: string, filename: string) {
+  const a = document.createElement("a");
+  a.href = fileUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+type EpisodeDownloadState = {
+  episode: number;
+  phase: "preparing" | "ready" | "error";
+  fileUrl: string | null;
+  filename: string;
+  error: string | null;
+};
+
+// State + runner for one episode download at a time (used by the watch
+// screen for the playing episode and by the detail screen per episode).
+function useEpisodeDownload() {
+  const [state, setState] = useState<EpisodeDownloadState | null>(null);
+
+  const start = async (
+    info: DownloadInfo,
+    title: string,
+    episode: number,
+    // Honest label override for providers whose playable video is not
+    // a confirmed episode (RapidTV's single title video): the saved
+    // file is then named "… - Video judul.mp4", not "… - Episode 1".
+    label?: string,
+  ): Promise<void> => {
+    if (state && state.phase === "preparing") return; // one at a time
+    if (!info.mediaSession) {
+      setState({
+        episode,
+        phase: "error",
+        fileUrl: null,
+        filename: "",
+        error:
+          "Sesi unduhan tidak tersedia. Buka ulang episode ini lalu coba lagi.",
+      });
+      return;
+    }
+    const session = info.mediaSession;
+    setState({
+      episode,
+      phase: "preparing",
+      fileUrl: null,
+      filename: "",
+      error: null,
+    });
+    try {
+      // Server menyiapkan file sebagai pekerjaan latar: jawaban
+      // pertama biasanya "preparing" — polling sampai "ok" (pekerjaan
+      // di server dihitung per file, jadi polling tidak mengulang dari
+      // nol).
+      const callPrepare = () =>
+        info.downloadKind === "mp4"
+          ? api.prepareMediaFile({ session })
+          : api.prepareHlsDownload({ session });
+      let res = await callPrepare();
+      const deadline = Date.now() + 300000;
+      while (res.status === "preparing" && Date.now() < deadline) {
+        await new Promise((r) => window.setTimeout(r, 3000));
+        res = await callPrepare();
+      }
+      if (res.status !== "ok" || !res.fileUrl) {
+        throw new Error(
+          res.status === "preparing"
+            ? "Server terlalu lama menyiapkan unduhan. Coba lagi sebentar — penyiapan berlanjut di server."
+            : (res.message ?? "Unduhan belum bisa disiapkan di server."),
+        );
+      }
+      const filename = episodeFilename(
+        title,
+        label ?? `Episode ${episode}`,
+        info.downloadKind === "mp4" ? "mp4" : "ts",
+      );
+      setState({
+        episode,
+        phase: "ready",
+        fileUrl: res.fileUrl,
+        filename,
+        error: null,
+      });
+      triggerDownload(res.fileUrl, filename);
+    } catch (e) {
+      setState({
+        episode,
+        phase: "error",
+        fileUrl: null,
+        filename: "",
+        error:
+          e instanceof Error
+            ? e.message
+            : "Download gagal disiapkan di server. Coba lagi sebentar.",
+      });
+    }
+  };
+
+  return { state, start };
+}
+
+// ---------------------------------------------------------------------------
+// Shared pieces
+// ---------------------------------------------------------------------------
+
+function CoverImg({
+  src,
+  title,
+  className,
+}: {
+  src: string | null;
+  title: string;
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <div
+        className={`flex items-center justify-center bg-[var(--surface-2)] text-[var(--dim)] ${className ?? ""}`}
+        aria-label={title}
+        role="img"
+      >
+        <Clapperboard className="h-8 w-8" />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={title}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className={`object-cover ${className ?? ""}`}
+    />
+  );
+}
+
+function RatingBadge({ rating }: { rating: number | null }) {
+  if (rating == null) return null;
+  return (
+    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--gold)]">
+      <Star className="h-3.5 w-3.5 fill-current" />
+      {rating.toFixed(1)}
+    </span>
+  );
+}
+
+function PosterCard({
+  item,
+  onOpen,
+  width = "w-28",
+}: {
+  item: DramaItem;
+  onOpen: (item: DramaItem) => void;
+  width?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(item)}
+      className={`${width} shrink-0 text-left`}
+      aria-label={`Lihat detail ${item.title}`}
+    >
+      <CoverImg
+        src={item.cover}
+        title={item.title}
+        className="aspect-[2/3] w-full rounded-[var(--radius)]"
+      />
+      <p className="mt-2 line-clamp-2 text-sm font-semibold leading-snug text-[var(--text)]">
+        {item.title}
+      </p>
+      <p className="mt-0.5 flex items-center gap-2 text-xs text-[var(--dim)]">
+        <RatingBadge rating={item.rating} />
+        {item.episodes != null && <span>{item.episodes} eps</span>}
+      </p>
+    </button>
+  );
+}
+
+function PosterGrid({
+  items,
+  onOpen,
+}: {
+  items: DramaItem[];
+  onOpen: (item: DramaItem) => void;
+}) {
+  return (
+    <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+      {items.map((item) => (
+        <PosterCard
+          key={`${item.provider}-${item.id}`}
+          item={item}
+          onOpen={onOpen}
+          width="w-full"
+        />
+      ))}
+    </div>
+  );
+}
+
+function CatalogNotice({
+  status,
+  message,
+  onOpenSettings,
+  onRetry,
+}: {
+  status: "not_connected" | "api_error";
+  message: string | null;
+  onOpenSettings: () => void;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="mx-auto max-w-md px-4 py-14 text-center">
+      {status === "not_connected" ? (
+        <PlugZap className="mx-auto h-10 w-10 text-[var(--accent)]" />
+      ) : (
+        <WifiOff className="mx-auto h-10 w-10 text-[var(--accent)]" />
+      )}
+      <h2 className="mt-4 text-xl font-bold text-[var(--text)]">
+        {status === "not_connected"
+          ? "API DramaBuzz belum terhubung"
+          : "DramaBuzz tidak merespons"}
+      </h2>
+      <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
+        {message ??
+          (status === "not_connected"
+            ? "Katalog drama diambil langsung dari DramaBuzz, jadi kuncinya diperlukan supaya drama bisa tampil dan diputar."
+            : "Provider sedang lambat atau tidak merespons. Kunci API kamu tetap terhubung — coba muat ulang sebentar lagi.")}
+      </p>
+      <div className="mt-6 flex flex-col gap-2">
+        {/* The connect button only belongs on the not_connected state: a
+            timeout (api_error) does NOT mean the stored key is gone, so it
+            must never be offered there. */}
+        {status === "not_connected" && (
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+          >
+            <KeyRound className="h-4 w-4" />
+            Hubungkan API Key
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onRetry}
+          className={
+            status === "not_connected"
+              ? "inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--border)] px-5 font-semibold text-[var(--text)]"
+              : "inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+          }
+        >
+          <RefreshCw className="h-4 w-4" />
+          Coba Lagi
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function formatCacheTime(ms: number): string {
+  return new Date(ms).toLocaleString("id-ID", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+// Shown when a view renders the server's last stored copy because the
+// provider is slow/unreachable: the data is real but not fresh, and Muat
+// Ulang makes a genuine new live attempt (forceRefresh).
+function StaleBanner({
+  cachedAt,
+  onRefresh,
+  refreshing,
+}: {
+  cachedAt: number | null;
+  onRefresh: () => void;
+  refreshing: boolean;
+}) {
+  return (
+    <div className="flex items-center gap-3 rounded-[var(--radius)] border border-[var(--gold)]/50 bg-[var(--surface)] px-3.5 py-2.5">
+      <Clock className="h-4 w-4 shrink-0 text-[var(--gold)]" aria-hidden />
+      <p className="flex-1 text-xs leading-relaxed text-[var(--dim)]">
+        Menampilkan <span className="font-bold text-[var(--text)]">data terakhir</span>
+        {cachedAt != null ? ` · ${formatCacheTime(cachedAt)}` : ""}. Provider
+        sedang lambat, jadi salinan terakhir ditampilkan dulu.
+      </p>
+      <button
+        type="button"
+        onClick={onRefresh}
+        disabled={refreshing}
+        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] px-3 text-xs font-bold text-[var(--text)] disabled:opacity-50"
+      >
+        <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+        Muat Ulang
+      </button>
+    </div>
+  );
+}
+
+function LoadingRow({ label }: { label: string }) {
+  return (
+    <div className="flex items-center justify-center gap-2 px-4 py-16 text-[var(--dim)]">
+      <Loader2 className="h-5 w-5 animate-spin" />
+      <span className="text-sm">{label}</span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Home
+// ---------------------------------------------------------------------------
+
+function HomeView({
+  provider,
+  subscribed,
+  onOpen,
+  onWatch,
+  onOpenSettings,
+  onOpenGenre,
+  onSubscribe,
+  onBrowse,
+}: {
+  provider: string;
+  subscribed: boolean;
+  onOpen: (item: DramaItem) => void;
+  onWatch: (provider: string, dramaId: string, title: string, cover: string | null, episode: number) => void;
+  onOpenSettings: () => void;
+  onOpenGenre: (genre: string) => void;
+  onSubscribe: () => void;
+  onBrowse: () => void;
+}) {
+  // Progressive home: the highlights query is ONE fast provider call, so
+  // posters paint as soon as it lands; the full multi-section feed swaps in
+  // when it arrives. `bust` makes Coba Lagi / Muat Ulang re-run both queries
+  // with forceRefresh, i.e. a genuine new live attempt on the server.
+  const [bust, setBust] = useState(0);
+  const retry = () => setBust((b) => b + 1);
+  const feed = useQuery({
+    queryKey: ["home", provider, bust],
+    queryFn: () =>
+      api.getHomeFeed({ provider, page: 1, forceRefresh: bust > 0 }),
+    placeholderData: keepPreviousData,
+  });
+  const highlights = useQuery({
+    queryKey: ["highlights", provider, bust],
+    queryFn: () =>
+      api.getHomeHighlights({ provider, forceRefresh: bust > 0 }),
+    placeholderData: keepPreviousData,
+  });
+  const history = useQuery({
+    queryKey: ["history"],
+    queryFn: () => api.listHistory({ limit: 12 }),
+  });
+  const categories = useProviderCategories(provider);
+
+  const feedOk = feed.data?.status === "ok" ? feed.data : null;
+  const hlOk =
+    highlights.data?.status === "ok" && highlights.data.items.length > 0
+      ? highlights.data
+      : null;
+
+  if (!feedOk && hlOk) {
+    // First paint from the fast list while the full feed is on its way (or
+    // failed): hero + one rail now, never a blank spinner or empty error.
+    const hlHero = hlOk.items[0];
+    return (
+      <div className="pb-6">
+        {hlOk.stale && (
+          <div className="px-4 pt-4">
+            <StaleBanner
+              cachedAt={hlOk.cachedAt}
+              onRefresh={retry}
+              refreshing={feed.isFetching || highlights.isFetching}
+            />
+          </div>
+        )}
+        {hlHero && (
+          <section className="relative mt-4 first:mt-0">
+            <CoverImg
+              src={hlHero.cover}
+              title={hlHero.title}
+              className="h-[46vh] max-h-[430px] w-full"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/35 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 px-4 pb-5">
+              <p className="text-xs font-bold uppercase tracking-widest text-[var(--accent)]">
+                Pilihan Teratas · {providerName(hlHero.provider)}
+              </p>
+              <h1 className="mt-1 max-w-xl text-3xl font-extrabold leading-tight text-white">
+                {hlHero.title}
+              </h1>
+              <p className="mt-1 flex items-center gap-3 text-sm text-white/80">
+                <RatingBadge rating={hlHero.rating} />
+                {hlHero.episodes != null && <span>{hlHero.episodes} episode</span>}
+                {hlHero.genre && <span className="line-clamp-1">{hlHero.genre}</span>}
+              </p>
+              <div className="mt-4 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => onWatch(hlHero.provider, hlHero.id, hlHero.title, hlHero.cover, 1)}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-6 font-bold text-[var(--accent-ink)]"
+                >
+                  <Play className="h-5 w-5 fill-current" />
+                  Tonton
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpen(hlHero)}
+                  className="inline-flex min-h-11 items-center rounded-full border border-white/40 bg-black/40 px-5 font-semibold text-white"
+                >
+                  Detail
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+        <section className="mt-7">
+          <h2 className="px-4 text-lg font-bold text-[var(--text)]">
+            Sedang Trending
+            <span className="ml-2 text-sm font-semibold text-[var(--dim)]">
+              {hlOk.items.length} judul
+            </span>
+          </h2>
+          <div className="rail-scroll mt-3 flex gap-3 overflow-x-auto px-4">
+            {hlOk.items.slice(1).map((item) => (
+              <PosterCard key={`${item.provider}-${item.id}`} item={item} onOpen={onOpen} />
+            ))}
+          </div>
+        </section>
+        {feed.isPending || feed.isFetching ? (
+          <div className="flex items-center justify-center gap-2 px-4 py-8 text-[var(--dim)]">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span className="text-sm">Memuat bagian beranda lainnya…</span>
+          </div>
+        ) : (
+          <div className="mx-4 mt-6 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-center">
+            <p className="text-sm text-[var(--dim)]">
+              {feed.data?.message ??
+                "Bagian beranda lainnya belum bisa dimuat dari provider."}
+            </p>
+            <button
+              type="button"
+              onClick={retry}
+              className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Coba Lagi
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (!feedOk) {
+    if (feed.isPending || highlights.isPending) {
+      return <LoadingRow label="Memuat drama dari DramaBuzz…" />;
+    }
+    const status: "not_connected" | "api_error" =
+      feed.data?.status === "not_connected" ||
+      highlights.data?.status === "not_connected"
+        ? "not_connected"
+        : "api_error";
+    const message =
+      feed.data?.message ??
+      highlights.data?.message ??
+      "Gagal memuat beranda. Coba lagi sebentar.";
+    return (
+      <CatalogNotice
+        status={status}
+        message={message}
+        onOpenSettings={onOpenSettings}
+        onRetry={retry}
+      />
+    );
+  }
+
+  const sections = feedOk.sections;
+  const hero = sections[0]?.items[0];
+  const historyItems = history.data?.history ?? [];
+  const totalShown = sections.reduce((n, s) => n + s.items.length, 0);
+
+  return (
+    <div className="pb-6">
+      {feedOk.stale && (
+        <div className="px-4 pt-4">
+          <StaleBanner
+            cachedAt={feedOk.cachedAt}
+            onRefresh={retry}
+            refreshing={feed.isFetching}
+          />
+        </div>
+      )}
+      {hero && (
+        <section className="relative">
+          <CoverImg
+            src={hero.cover}
+            title={hero.title}
+            className="h-[46vh] max-h-[430px] w-full"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/35 to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 px-4 pb-5">
+            <p className="text-xs font-bold uppercase tracking-widest text-[var(--accent)]">
+              {sections[0]?.title ?? "Pilihan Teratas"} · {providerName(hero.provider)}
+            </p>
+            <h1 className="mt-1 max-w-xl text-3xl font-extrabold leading-tight text-white">
+              {hero.title}
+            </h1>
+            <p className="mt-1 flex items-center gap-3 text-sm text-white/80">
+              <RatingBadge rating={hero.rating} />
+              {hero.episodes != null && <span>{hero.episodes} episode</span>}
+              {hero.genre && <span className="line-clamp-1">{hero.genre}</span>}
+            </p>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => onWatch(hero.provider, hero.id, hero.title, hero.cover, 1)}
+                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-6 font-bold text-[var(--accent-ink)]"
+              >
+                <Play className="h-5 w-5 fill-current" />
+                Tonton
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpen(hero)}
+                className="inline-flex min-h-11 items-center rounded-full border border-white/40 bg-black/40 px-5 font-semibold text-white"
+              >
+                Detail
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {!subscribed && (
+        <button
+          type="button"
+          onClick={onSubscribe}
+          className="mx-4 mt-5 flex w-[calc(100%-2rem)] items-center gap-3 rounded-[var(--radius)] bg-[var(--surface)] p-4 text-left"
+        >
+          <Crown className="h-8 w-8 shrink-0 text-[var(--gold)]" />
+          <span>
+            <span className="block font-bold text-[var(--text)]">
+              Langganan Rp25.000/bulan
+            </span>
+            <span className="block text-sm text-[var(--dim)]">
+              Nonton semua drama &amp; semua episode tanpa batas. 2 episode pertama gratis.
+            </span>
+          </span>
+        </button>
+      )}
+
+      {categories.length > 0 && (
+        <div className="mt-6 flex gap-2 overflow-x-auto px-4 rail-scroll" role="list" aria-label={`Kategori di ${providerName(provider)}`}>
+          {categories.map((c) => (
+            <button
+              key={c.name}
+              type="button"
+              role="listitem"
+              onClick={() => onOpenGenre(c.name)}
+              className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--text)]"
+            >
+              {c.name}
+              {c.count != null && (
+                <span className="ml-1.5 text-xs font-normal text-[var(--dim)]">{c.count}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {historyItems.length > 0 && (
+        <section className="mt-7">
+          <h2 className="flex items-center gap-2 px-4 text-lg font-bold text-[var(--text)]">
+            <HistoryIcon className="h-5 w-5 text-[var(--accent)]" />
+            Lanjutkan Menonton
+          </h2>
+          <div className="rail-scroll mt-3 flex gap-3 overflow-x-auto px-4">
+            {historyItems.map((h) => (
+              <button
+                key={`${h.provider}-${h.dramaId}`}
+                type="button"
+                onClick={() => onWatch(h.provider, h.dramaId, h.title, h.cover, h.episode)}
+                className="w-36 shrink-0 text-left"
+                aria-label={`Lanjutkan ${h.title} episode ${h.episode}`}
+              >
+                <div className="relative">
+                  <CoverImg
+                    src={h.cover}
+                    title={h.title}
+                    className="aspect-video w-full rounded-[var(--radius)]"
+                  />
+                  <span className="absolute bottom-1.5 right-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                    Eps {h.episode}
+                  </span>
+                </div>
+                <p className="mt-1.5 line-clamp-1 text-sm font-semibold text-[var(--text)]">
+                  {h.title}
+                </p>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {sections.length > 0 && (
+        <div className="mt-7 flex items-center justify-between gap-3 px-4">
+          <p className="text-sm text-[var(--dim)]">
+            Menampilkan {totalShown} judul dari {providerName(provider)} di beranda
+          </p>
+          <button
+            type="button"
+            onClick={onBrowse}
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
+          >
+            <LayoutGrid className="h-4 w-4" />
+            Lihat Semua Film
+          </button>
+        </div>
+      )}
+
+      {sections.map((section, sIdx) => (
+        <section key={section.title} className="mt-7">
+          <h2 className="px-4 text-lg font-bold text-[var(--text)]">
+            {section.title}
+            <span className="ml-2 text-sm font-semibold text-[var(--dim)]">
+              {section.items.length} judul
+            </span>
+          </h2>
+          <div className="rail-scroll mt-3 flex gap-3 overflow-x-auto px-4">
+            {section.items.slice(sIdx === 0 ? 1 : 0).map((item) => (
+              <PosterCard key={`${item.provider}-${item.id}`} item={item} onOpen={onOpen} />
+            ))}
+          </div>
+        </section>
+      ))}
+
+      {sections.length === 0 && (
+        <p className="px-4 py-14 text-center text-sm text-[var(--dim)]">
+          Feed {providerName(provider)} sedang kosong dari DramaBuzz. Coba provider lain di bagian atas.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Jelajahi — full per-provider catalog with load-more pagination
+// ---------------------------------------------------------------------------
+
+function BrowseView({
+  provider,
+  knownTotal,
+  knownTotalApprox,
+  onOpen,
+  onOpenSettings,
+}: {
+  provider: string;
+  // Verified catalog total from the provider directory (getProviders).
+  // Used when this provider's browse pages never report a totalCount
+  // themselves — e.g. DramaBox — so Jelajahi still shows the real total.
+  knownTotal: number | null;
+  knownTotalApprox: boolean;
+  onOpen: (item: DramaItem) => void;
+  onOpenSettings: () => void;
+}) {
+  const [page, setPage] = useState(1);
+  const [items, setItems] = useState<DramaItem[]>([]);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const itemsRef = useRef<DramaItem[]>([]);
+  const appliedPage = useRef(0);
+  // Consecutive pages that added no new title. Several providers serve
+  // their catalog as a windowed feed with "stall blocks" — a few pages
+  // in a row can repeat already-shown titles in the middle of the list
+  // (verified live: ReelShort stalls 3 pages, DramaBox 2) — so one dry
+  // page is NOT the end of the catalog. The walk only stops early after
+  // many dry pages in a row, which is what a feed that merely cycles
+  // its whole catalog forever looks like.
+  const dryPages = useRef(0);
+
+  const [bust, setBust] = useState(0);
+  const retry = () => setBust((b) => b + 1);
+  const browse = useQuery({
+    queryKey: ["browse", provider, page, bust],
+    queryFn: () =>
+      api.browseCatalog({ provider, page, forceRefresh: bust > 0 }),
+    placeholderData: keepPreviousData,
+  });
+
+  useEffect(() => {
+    const data = browse.data;
+    // keepPreviousData serves the PREVIOUS page's payload while the new
+    // page loads; applying it would mark this page as applied (with the
+    // old items) and the real payload would then be ignored — the grid
+    // would never grow past page 1. Only apply a page's own payload.
+    if (!data || browse.isPlaceholderData || appliedPage.current === page)
+      return;
+    if (data.status !== "ok") {
+      // A failed later page keeps the titles already on screen; only the
+      // load-more area reports it, with a retry.
+      if (page > 1) {
+        setPageError(data.message ?? "Gagal memuat halaman berikutnya.");
+      }
+      return;
+    }
+    appliedPage.current = page;
+    const base = page === 1 ? [] : itemsRef.current;
+    const seen = new Set(base.map((i) => `${i.provider}-${i.id}`));
+    const fresh = data.items.filter(
+      (i) => !seen.has(`${i.provider}-${i.id}`),
+    );
+    const next = [...base, ...fresh];
+    itemsRef.current = next;
+    setItems(next);
+    dryPages.current = fresh.length > 0 ? 0 : dryPages.current + 1;
+    // Trust the provider's own end signal (hasMore from the server);
+    // stop early only after 6 consecutive pages with no new title —
+    // beyond every verified mid-catalog stall block, and the point at
+    // which a still-claiming feed is only repeating itself.
+    setHasMore(data.hasMore && dryPages.current < 6);
+    if (data.totalCount != null) setTotalCount(data.totalCount);
+    setPageError(null);
+  }, [browse.data, browse.isPlaceholderData, page]);
+
+  // The total shown in Jelajahi: the page's own totalCount when the
+  // provider reports one, else the verified directory total (approx flag
+  // only applies to the directory fallback — a live totalCount is exact).
+  const shownTotal = totalCount ?? knownTotal;
+  const shownTotalApprox = totalCount == null && knownTotalApprox;
+
+  return (
+    <div className="px-4 pb-6 pt-4">
+      <h1 className="text-2xl font-extrabold text-[var(--text)]">
+        Semua Film · {providerName(provider)}
+      </h1>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        {items.length > 0
+          ? shownTotal != null
+            ? `Menampilkan ${items.length} judul dari total ${shownTotalApprox ? "~" : ""}${formatIdNumber(shownTotal)} judul di katalog ${providerName(provider)}`
+            : `Menampilkan ${items.length} judul dari katalog ${providerName(provider)}`
+          : `Katalog lengkap ${providerName(provider)}, halaman demi halaman sampai habis.`}
+      </p>
+
+      {browse.data?.stale && (
+        <div className="mt-3">
+          <StaleBanner
+            cachedAt={browse.data.cachedAt}
+            onRefresh={retry}
+            refreshing={browse.isFetching}
+          />
+        </div>
+      )}
+
+      {browse.isPending && page === 1 && (
+        <LoadingRow label={`Memuat katalog ${providerName(provider)}…`} />
+      )}
+      {page === 1 && browse.data && browse.data.status !== "ok" && (
+        <CatalogNotice
+          status={browse.data.status}
+          message={browse.data.message}
+          onOpenSettings={onOpenSettings}
+          onRetry={retry}
+        />
+      )}
+
+      {items.length > 0 && (
+        <div className="mt-4">
+          <PosterGrid items={items} onOpen={onOpen} />
+        </div>
+      )}
+
+      {browse.data?.status === "ok" &&
+        items.length === 0 &&
+        !browse.isPending && (
+          <p className="py-10 text-center text-sm text-[var(--dim)]">
+            Katalog {providerName(provider)} sedang kosong dari DramaBuzz. Coba
+            provider lain di bagian atas.
+          </p>
+        )}
+
+      {pageError && (
+        <div className="mt-6 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-center">
+          <p className="text-sm text-[var(--dim)]">{pageError}</p>
+          <button
+            type="button"
+            onClick={retry}
+            className="mt-3 min-h-11 rounded-full border border-[var(--border)] px-5 font-semibold text-[var(--text)]"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
+
+      {items.length > 0 && hasMore && !pageError && (
+        <button
+          type="button"
+          onClick={() => setPage((p) => p + 1)}
+          disabled={browse.isFetching}
+          className="mt-6 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+        >
+          {browse.isFetching ? "Memuat…" : "Muat Lebih Banyak"}
+        </button>
+      )}
+      {items.length > 0 && !hasMore && !browse.isFetching && !pageError && (
+        <p className="mt-6 text-center text-sm text-[var(--dim)]">
+          Semua {items.length} judul di {providerName(provider)} sudah
+          ditampilkan.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Search & genre browse
+// ---------------------------------------------------------------------------
+
+function SearchView({
+  provider,
+  onOpen,
+  onOpenSettings,
+  onOpenGenre,
+}: {
+  provider: string;
+  onOpen: (item: DramaItem) => void;
+  onOpenSettings: () => void;
+  onOpenGenre: (genre: string) => void;
+}) {
+  const [keyword, setKeyword] = useState("");
+  const [submitted, setSubmitted] = useState("");
+  const [keywordError, setKeywordError] = useState<string | null>(null);
+  const categories = useProviderCategories(provider);
+  // When the typed keyword IS one of the current provider's categories,
+  // offer the category page directly — searching by category finds the
+  // full filtered list, not just title matches.
+  const matchedCategory =
+    submitted.length > 0
+      ? categories.find(
+          (c) => c.name.toLowerCase() === submitted.trim().toLowerCase(),
+        )
+      : undefined;
+
+  // One search fans out to every DramaBuzz provider at once; results come
+  // back grouped per provider, and a provider that fails only marks its own
+  // group below — the rest still show.
+  const [bust, setBust] = useState(0);
+  const retry = () => setBust((b) => b + 1);
+  const results = useQuery({
+    queryKey: ["searchAll", submitted, bust],
+    queryFn: () =>
+      api.searchAllProviders({ keyword: submitted, forceRefresh: bust > 0 }),
+    enabled: submitted.length > 0,
+    placeholderData: keepPreviousData,
+  });
+
+  const groups = results.data?.groups ?? [];
+  const groupsWithItems = groups.filter((g) => g.items.length > 0);
+  const failedGroups = groups.filter(
+    (g) => g.status !== "ok" && g.items.length === 0,
+  );
+  // Verified catalog totals per provider, for the group headers — the
+  // same directory query App already runs, so this reads from cache.
+  const directory = useQuery({
+    queryKey: ["providers"],
+    queryFn: () => api.getProviders({}),
+    staleTime: 5 * 60 * 1000,
+  });
+  const providerTotals = new Map(
+    (
+      directory.data?.status === "ok" &&
+      directory.data.providers.length > 0
+        ? directory.data.providers
+        : FALLBACK_PROVIDERS
+    ).map((p) => [p.slug, p]),
+  );
+  const groupTotalText = (slug: string): string => {
+    const entry = providerTotals.get(slug);
+    if (!entry) return "";
+    if (entry.totalCount == null)
+      return " · total tidak dilaporkan provider";
+    return ` · dari total ${entry.totalApprox ? "~" : ""}${formatIdNumber(entry.totalCount)} judul`;
+  };
+  const emptyOkCount = groups.filter(
+    (g) => g.status === "ok" && g.items.length === 0,
+  ).length;
+
+  return (
+    <div className="px-4 pb-6 pt-4">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!keyword.trim()) {
+            setKeywordError("Ketik judul drama dulu, misalnya \"CEO\" atau \"cinta\".");
+            return;
+          }
+          setKeywordError(null);
+          setSubmitted(keyword.trim());
+        }}
+        className="flex gap-2"
+      >
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--dim)]" />
+          <input
+            {...FIELDS.searchAllProviders.keyword}
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder="Cari drama di semua provider…"
+            aria-label="Kata kunci pencarian drama"
+            className="min-h-11 w-full rounded-full border border-[var(--border)] bg-[var(--surface)] py-2 pl-10 pr-3 text-[var(--text)] placeholder:text-[var(--dim)]"
+          />
+        </div>
+        <button
+          type="submit"
+          className="min-h-11 shrink-0 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+        >
+          Cari
+        </button>
+      </form>
+      {keywordError && <p className="mt-2 text-sm text-[var(--accent)]">{keywordError}</p>}
+
+      {submitted.length === 0 && (
+        <div className="py-14 text-center">
+          <Search className="mx-auto h-9 w-9 text-[var(--dim)]" />
+          <p className="mt-3 text-sm text-[var(--dim)]">
+            Cari judul drama di semua provider DramaBuzz sekaligus — hasilnya
+            dikelompokkan per provider.
+          </p>
+          {categories.length > 0 && (
+            <div className="mt-5">
+              <p className="text-xs font-bold uppercase tracking-widest text-[var(--dim)]">
+                Kategori di {providerName(provider)}
+              </p>
+              <div className="mt-2 flex flex-wrap justify-center gap-2">
+                {categories.map((c) => (
+                  <button
+                    key={c.name}
+                    type="button"
+                    onClick={() => onOpenGenre(c.name)}
+                    className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-semibold text-[var(--text)]"
+                  >
+                    {c.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {submitted.length > 0 && results.isPending && (
+        <LoadingRow label={`Mencari "${submitted}" di semua provider…`} />
+      )}
+      {submitted.length > 0 && results.data && results.data.status !== "ok" && (
+        <CatalogNotice
+          status={results.data.status}
+          message={results.data.message}
+          onOpenSettings={onOpenSettings}
+          onRetry={retry}
+        />
+      )}
+      {submitted.length > 0 && results.data?.status === "ok" && (
+        <>
+          {results.data.stale && (
+            <div className="mt-4">
+              <StaleBanner
+                cachedAt={results.data.cachedAt}
+                onRefresh={retry}
+                refreshing={results.isFetching}
+              />
+            </div>
+          )}
+          {matchedCategory && (
+            <button
+              type="button"
+              onClick={() => onOpenGenre(matchedCategory.name)}
+              className="mt-4 flex min-h-11 w-full items-center justify-center rounded-full border border-[var(--accent)] px-4 text-sm font-bold text-[var(--text)]"
+            >
+              Lihat semua kategori "{matchedCategory.name}" di {providerName(provider)}
+            </button>
+          )}
+          <p className="mt-5 text-sm text-[var(--dim)]">
+            Menampilkan {results.data.totalResults} judul untuk "{submitted}"
+            {groupsWithItems.length > 0 &&
+              ` dari ${groupsWithItems.length} provider`}
+          </p>
+          {results.data.totalResults === 0 && (
+            <p className="py-10 text-center text-sm text-[var(--dim)]">
+              Tidak ada drama yang cocok di provider mana pun. Coba kata kunci
+              lain.
+            </p>
+          )}
+          {groupsWithItems.map((group) => (
+            <section key={group.provider} className="mt-6">
+              <h2 className="text-lg font-bold text-[var(--text)]">
+                {group.name}
+                <span className="ml-2 text-sm font-semibold text-[var(--dim)]">
+                  {group.items.length} judul{groupTotalText(group.provider)}
+                </span>
+              </h2>
+              <div className="mt-3">
+                <PosterGrid items={group.items} onOpen={onOpen} />
+              </div>
+            </section>
+          ))}
+          {emptyOkCount > 0 && (
+            <p className="mt-6 text-sm text-[var(--dim)]">
+              {emptyOkCount} provider tidak punya judul yang cocok untuk kata
+              ini.
+            </p>
+          )}
+          {failedGroups.length > 0 && (
+            <section className="mt-6">
+              <h2 className="text-base font-bold text-[var(--text)]">
+                Provider yang belum merespons
+              </h2>
+              <ul className="mt-2 space-y-1.5">
+                {failedGroups.map((group) => (
+                  <li key={group.provider} className="text-sm text-[var(--dim)]">
+                    <span className="font-semibold text-[var(--text)]">
+                      {group.name}
+                    </span>
+                    {groupTotalText(group.provider)}
+                    {group.message ? ` — ${group.message}` : ""}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function GenreView({
+  provider,
+  genre,
+  onOpen,
+  onOpenSettings,
+  onBack,
+}: {
+  provider: string;
+  genre: string;
+  onOpen: (item: DramaItem) => void;
+  onOpenSettings: () => void;
+  onBack: () => void;
+}) {
+  const [page, setPage] = useState(1);
+  const [items, setItems] = useState<DramaItem[]>([]);
+  const [bust, setBust] = useState(0);
+  const retry = () => setBust((b) => b + 1);
+  const browse = useQuery({
+    queryKey: ["genre", provider, genre, page, bust],
+    queryFn: () =>
+      api.browseGenre({ provider, genre, page, forceRefresh: bust > 0 }),
+    placeholderData: keepPreviousData,
+  });
+
+  useEffect(() => {
+    const data = browse.data;
+    // Skip the keepPreviousData placeholder (the previous page's payload
+    // shown while the next scan loads) — consuming it would mark the new
+    // page applied with zero fresh titles and freeze the list.
+    if (!data || data.status !== "ok" || browse.isPlaceholderData) return;
+    setItems((prev) => {
+      const base = page === 1 ? [] : prev;
+      const seen = new Set(base.map((i) => i.id));
+      const fresh = data.items.filter((i) => !seen.has(i.id));
+      return [...base, ...fresh];
+    });
+  }, [browse.data, browse.isPlaceholderData, page]);
+
+  const genreName = genre;
+
+  return (
+    <div className="px-4 pb-6 pt-4">
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex items-center gap-1 font-semibold text-[var(--text)]"
+        aria-label="Kembali ke beranda"
+      >
+        <ChevronLeft className="h-5 w-5" /> Beranda
+      </button>
+      <h1 className="mt-2 text-2xl font-extrabold text-[var(--text)]">
+        {genreName} · {providerName(provider)}
+      </h1>
+      {items.length > 0 && (
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Menampilkan {items.length} judul
+        </p>
+      )}
+
+      {browse.data?.stale && (
+        <div className="mt-3">
+          <StaleBanner
+            cachedAt={browse.data.cachedAt}
+            onRefresh={retry}
+            refreshing={browse.isFetching}
+          />
+        </div>
+      )}
+      {browse.isPending && page === 1 && <LoadingRow label="Memuat drama…" />}
+      {browse.data && browse.data.status !== "ok" && (
+        <CatalogNotice
+          status={browse.data.status}
+          message={browse.data.message}
+          onOpenSettings={onOpenSettings}
+          onRetry={retry}
+        />
+      )}
+      {items.length > 0 && (
+        <div className="mt-4">
+          <PosterGrid items={items} onOpen={onOpen} />
+        </div>
+      )}
+      {browse.data?.status === "ok" && browse.data.hasMore && (
+        <>
+          {items.length === 0 && !browse.isPending && (
+            <p className="mt-4 text-center text-sm text-[var(--dim)]">
+              Belum ketemu di bagian katalog yang sudah discan — muat lebih
+              banyak untuk melanjutkan pencarian genre ini.
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => setPage((p) => p + 1)}
+            disabled={browse.isFetching}
+            className="mt-6 min-h-11 w-full rounded-full border border-[var(--border)] font-semibold text-[var(--text)] disabled:opacity-50"
+          >
+            {browse.isFetching ? "Memuat…" : "Muat Lebih Banyak"}
+          </button>
+        </>
+      )}
+      {browse.data?.status === "ok" && !browse.data.hasMore && items.length === 0 && !browse.isPending && (
+        <p className="py-10 text-center text-sm text-[var(--dim)]">
+          Belum ada drama genre ini dari {providerName(provider)}. Coba provider lain.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Detail + episode list
+// ---------------------------------------------------------------------------
+
+function DetailView({
+  provider,
+  dramaId,
+  fallback,
+  onBack,
+  onWatch,
+  onOpenSettings,
+  onSubscribe,
+  onOpenGenre,
+}: {
+  provider: string;
+  dramaId: string;
+  fallback: DramaItem | null;
+  onBack: () => void;
+  onWatch: (episode: number) => void;
+  onOpenSettings: () => void;
+  onSubscribe: () => void;
+  onOpenGenre: (genre: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [favError, setFavError] = useState<string | null>(null);
+  const [dlError, setDlError] = useState<string | null>(null);
+  const [providerLockMsg, setProviderLockMsg] = useState<string | null>(null);
+  const download = useEpisodeDownload();
+  const dlInfo = useMutation({
+    mutationFn: async (ep: number) =>
+      api.getDownloadInfo({ provider, dramaId, episode: ep }),
+    onSuccess: (data, ep) => {
+      if (data.status === "ok") {
+        // When the provider's episode list carries an honest note
+        // (RapidTV: one unmapped video per title), the saved file is
+        // named after the entry's own label, not "Episode N".
+        const epsData = queryClient.getQueryData<
+          ApiResponse<typeof api, "getEpisodes">
+        >(["episodes", provider, dramaId]);
+        const label =
+          epsData?.status === "ok" && epsData.note
+            ? (epsData.episodes.find((e) => e.number === ep)?.title ?? undefined)
+            : undefined;
+        void download.start(
+          {
+            downloadUrl: data.downloadUrl,
+            downloadKind: data.downloadKind,
+            streamUrl: data.streamUrl,
+            mediaSession: data.mediaSession,
+          },
+          detail.data?.drama?.title ?? fallback?.title ?? "Drama",
+          ep,
+          label,
+        );
+      } else if (data.status === "locked") {
+        onSubscribe();
+      } else {
+        setDlError(data.message ?? "Unduhan belum bisa disiapkan. Coba lagi.");
+      }
+    },
+    onError: () => setDlError("Gagal menyiapkan unduhan. Periksa koneksi lalu coba lagi."),
+  });
+  const detail = useQuery({
+    queryKey: ["detail", provider, dramaId],
+    queryFn: () => api.getDramaDetail({ provider, dramaId }),
+  });
+  const episodes = useQuery({
+    queryKey: ["episodes", provider, dramaId],
+    queryFn: () => api.getEpisodes({ provider, dramaId, page: 1 }),
+  });
+  const favState = useQuery({
+    queryKey: ["isFavorite", provider, dramaId],
+    queryFn: () => api.isFavorite({ provider, dramaId }),
+  });
+
+  // Sengaja TIDAK prefetch getPlayUrl untuk PEMUTARAN di sini: sesi
+  // putar (terutama FlexTV) kedaluwarsa dalam hitungan menit, jadi URL
+  // yang diambil saat halaman detail dibuka sering sudah mati saat
+  // penonton menekan Tonton. WatchView selalu mengambil getPlayUrl
+  // BARU saat Play ditekan, jadi sesi yang dipakai pemutar selalu
+  // segar.
+  //
+  // Yang DIPANASKAN di sini hanya penyiapan file di server untuk
+  // episode 1 pada provider berbasis file (mis. Melolo): file provider
+  // harus didekripsi + diubah formatnya di server (~30 detik) sebelum
+  // bisa diputar HP, dan hasil siapan disimpan server per URL file —
+  // jadi memulai penyiapannya saat halaman detail dibuka membuat
+  // ketukan Tonton sesudahnya langsung memutar, tanpa menunggu. Sesi
+  // pemanasan ini tidak dipakai untuk memutar; WatchView tetap
+  // mengambil sesi segarnya sendiri.
+  const warmedRef = useRef(false);
+  useEffect(() => {
+    if (warmedRef.current) return;
+    if (!episodes.data || episodes.data.status !== "ok") return;
+    warmedRef.current = true;
+    void (async () => {
+      try {
+        const r = await api.getPlayUrl({ provider, dramaId, episode: 1 });
+        if (r.status === "ok" && r.downloadKind === "mp4" && r.mediaSession) {
+          await api.prepareMediaFile({ session: r.mediaSession });
+        }
+      } catch {
+        // Pemanasan diam-diam: pemutar tetap berfungsi tanpa ini.
+      }
+    })();
+  }, [episodes.data, provider, dramaId]);
+  const toggleFav = useMutation({
+    mutationFn: async () => {
+      const d = detail.data?.drama;
+      return api.toggleFavorite({
+        provider,
+        dramaId,
+        title: d?.title ?? fallback?.title ?? "Drama",
+        cover: d?.cover ?? fallback?.cover ?? null,
+        rating: d?.rating ?? fallback?.rating ?? null,
+        episodes: d?.episodes ?? fallback?.episodes ?? null,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["isFavorite", provider, dramaId] });
+      queryClient.invalidateQueries({ queryKey: ["favorites"] });
+    },
+    onError: () => setFavError("Gagal menyimpan favorit. Coba lagi."),
+  });
+
+  const drama = detail.data?.drama ?? (fallback ? { ...fallback, synopsis: null, year: null, status: null } : null);
+  const eps = episodes.data;
+  const subscribed = eps?.subscribed ?? false;
+  const freeCount = eps?.freePreviewEpisodes ?? 2;
+  // Episodes the PROVIDER itself locks (iDrama 2+: its own coins, not
+  // the site's subscription) render locked for everyone; tapping one
+  // shows the provider's honest explanation, never the subscribe pitch.
+  const providerLockedFrom = eps?.providerLockedFrom ?? null;
+  const providerLockMessage = eps?.providerLockMessage ?? null;
+  // A provider whose episode list carries an honest note and exactly
+  // one titled entry (RapidTV's single title video) gets a wide
+  // labelled button instead of a numbered episode grid — that video
+  // is not a confirmed "Episode 1" and is never presented as one.
+  const singleVideo =
+    eps?.status === "ok" && eps.note != null && eps.episodes.length === 1
+      ? (eps.episodes[0] ?? null)
+      : null;
+  const singleDlBusy =
+    (dlInfo.isPending && dlInfo.variables === 1) ||
+    (download.state?.episode === 1 && download.state.phase === "preparing");
+  const singleDlReady =
+    download.state?.episode === 1 &&
+    download.state.phase === "ready" &&
+    download.state.fileUrl != null;
+
+  return (
+    <div className="pb-6">
+      <div className="relative">
+        <CoverImg
+          src={drama?.cover ?? null}
+          title={drama?.title ?? "Drama"}
+          className="h-64 w-full sm:h-80"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg)] via-transparent to-black/30" />
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Kembali"
+          className="absolute left-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white"
+        >
+          <ChevronLeft className="h-6 w-6" />
+        </button>
+      </div>
+
+      <div className="px-4">
+        {detail.isPending && !drama && <LoadingRow label="Memuat detail drama…" />}
+        {detail.data && detail.data.status !== "ok" && !drama && (
+          <CatalogNotice
+            status={detail.data.status}
+            message={detail.data.message}
+            onOpenSettings={onOpenSettings}
+            onRetry={() => detail.refetch()}
+          />
+        )}
+        {drama && (
+          <>
+            <h1 className="text-2xl font-extrabold leading-tight text-[var(--text)]">{drama.title}</h1>
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--dim)]">
+              <RatingBadge rating={drama.rating} />
+              {drama.episodes != null && <span>{drama.episodes} episode</span>}
+              {"year" in drama && drama.year != null && <span>{drama.year}</span>}
+              {"status" in drama && drama.status && <span className="capitalize">{drama.status}</span>}
+              <span>{providerName(provider)}</span>
+            </p>
+            {drama.genre && (
+              <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Genre drama ini — ketuk untuk melihat genre yang sama">
+                {drama.genre
+                  .split(",")
+                  .map((g) => g.trim())
+                  .filter(Boolean)
+                  .map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => onOpenGenre(g)}
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-semibold text-[var(--text)]"
+                    >
+                      {g}
+                    </button>
+                  ))}
+              </div>
+            )}
+            {"synopsis" in drama && drama.synopsis && (
+              <p className="mt-3 text-sm leading-relaxed text-[var(--text)]">{drama.synopsis}</p>
+            )}
+
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => onWatch(1)}
+                className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+              >
+                <Play className="h-5 w-5 fill-current" />{" "}
+                {singleVideo?.title ? `Tonton ${singleVideo.title}` : "Tonton Eps 1"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFavError(null);
+                  toggleFav.mutate();
+                }}
+                disabled={toggleFav.isPending}
+                aria-label={favState.data?.favorited ? "Hapus dari favorit" : "Simpan ke favorit"}
+                className="flex min-h-11 w-12 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)] disabled:opacity-50"
+              >
+                {favState.data?.favorited ? (
+                  <BookmarkCheck className="h-5 w-5 text-[var(--accent)]" />
+                ) : (
+                  <Bookmark className="h-5 w-5" />
+                )}
+              </button>
+            </div>
+            {favError && <p className="mt-2 text-sm text-[var(--accent)]">{favError}</p>}
+          </>
+        )}
+
+        <h2 className="mt-7 text-lg font-bold text-[var(--text)]">
+          {eps?.note
+            ? "Video"
+            : `Episode${eps?.totalEpisodes != null ? ` (${eps.totalEpisodes})` : ""}`}
+        </h2>
+        {eps?.note ? (
+          <p className="mt-2 rounded-[var(--radius)] bg-[var(--surface)] p-3 text-sm leading-relaxed text-[var(--dim)]">
+            {eps.note}
+          </p>
+        ) : eps?.providerLockMessage ? (
+          <p className="mt-2 rounded-[var(--radius)] bg-[var(--surface)] p-3 text-sm leading-relaxed text-[var(--dim)]">
+            {eps.providerLockMessage}
+          </p>
+        ) : !subscribed ? (
+          <p className="mt-1 text-sm text-[var(--dim)]">
+            Episode 1–{freeCount} gratis. Sisanya terbuka dengan langganan Rp25.000/bulan.{" "}
+            <button type="button" onClick={onSubscribe} className="font-bold text-[var(--gold)] underline">
+              Langganan sekarang
+            </button>
+          </p>
+        ) : null}
+        {episodes.isPending && <LoadingRow label="Memuat episode…" />}
+        {eps && eps.status !== "ok" && (
+          <CatalogNotice
+            status={eps.status}
+            message={eps.message}
+            onOpenSettings={onOpenSettings}
+            onRetry={() => episodes.refetch()}
+          />
+        )}
+        {eps?.status === "ok" && (
+          <>
+            {singleVideo ? (
+              <div className="mt-3 flex items-stretch gap-2">
+                <button
+                  type="button"
+                  onClick={() => onWatch(singleVideo.number)}
+                  aria-label={`Tonton ${singleVideo.title ?? "video judul"}`}
+                  className="flex min-h-12 flex-1 items-center gap-3 rounded-[var(--radius)] bg-[var(--surface-2)] px-4 py-2 text-left"
+                >
+                  <Play className="h-5 w-5 shrink-0 fill-current text-[var(--accent)]" />
+                  <span className="min-w-0">
+                    <span className="block font-bold text-[var(--text)]">
+                      {singleVideo.title}
+                    </span>
+                    {singleVideo.duration && (
+                      <span className="block text-xs text-[var(--dim)]">
+                        Durasi {singleVideo.duration}
+                      </span>
+                    )}
+                  </span>
+                </button>
+                {singleDlReady && download.state?.fileUrl ? (
+                  <a
+                    href={download.state.fileUrl}
+                    download={download.state.filename}
+                    aria-label={`Unduh ${singleVideo.title ?? "video judul"}`}
+                    className="flex w-12 items-center justify-center rounded-[var(--radius)] bg-[var(--accent)] text-white"
+                  >
+                    <Download className="h-5 w-5" />
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDlError(null);
+                      dlInfo.mutate(singleVideo.number);
+                    }}
+                    disabled={singleDlBusy}
+                    aria-label={`Download ${singleVideo.title ?? "video judul"}`}
+                    className="flex w-12 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] disabled:opacity-60"
+                  >
+                    {singleDlBusy ? (
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                    ) : (
+                      <Download className="h-5 w-5" />
+                    )}
+                  </button>
+                )}
+              </div>
+            ) : (
+            <div className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-8">
+              {eps.episodes.map((ep) => {
+                const pLocked =
+                  providerLockedFrom != null && ep.number >= providerLockedFrom;
+                const locked =
+                  pLocked || (!subscribed && (ep.number > freeCount || ep.locked));
+                const dlBusy =
+                  (dlInfo.isPending && dlInfo.variables === ep.number) ||
+                  (download.state?.episode === ep.number &&
+                    download.state.phase === "preparing");
+                const dlReady =
+                  download.state?.episode === ep.number &&
+                  download.state.phase === "ready" &&
+                  download.state.fileUrl != null;
+                return (
+                  <div key={ep.number} className="relative">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        pLocked
+                          ? setProviderLockMsg(providerLockMessage)
+                          : locked
+                            ? onSubscribe()
+                            : onWatch(ep.number)
+                      }
+                      aria-label={
+                        pLocked
+                          ? `Episode ${ep.number} terkunci di provider`
+                          : locked
+                            ? `Episode ${ep.number} terkunci, buka halaman langganan`
+                            : `Tonton episode ${ep.number}`
+                      }
+                      className={`relative flex min-h-11 w-full items-center justify-center rounded-[var(--radius)] text-sm font-bold ${
+                        locked
+                          ? "bg-[var(--surface)] text-[var(--dim)]"
+                          : "bg-[var(--surface-2)] text-[var(--text)]"
+                      }`}
+                    >
+                      {ep.number}
+                      {locked && <Lock className="absolute right-1 top-1 h-3 w-3 text-[var(--gold)]" />}
+                    </button>
+                    {!locked &&
+                      (dlReady && download.state?.fileUrl ? (
+                        <a
+                          href={download.state.fileUrl}
+                          download={download.state.filename}
+                          aria-label={`Unduh episode ${ep.number}`}
+                          className="absolute bottom-0.5 right-0.5 flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-white"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDlError(null);
+                            dlInfo.mutate(ep.number);
+                          }}
+                          disabled={dlBusy}
+                          aria-label={`Download episode ${ep.number}`}
+                          className="absolute bottom-0.5 right-0.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/45 text-white disabled:opacity-60"
+                        >
+                          {dlBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      ))}
+                  </div>
+                );
+              })}
+            </div>
+            )}
+            {download.state?.phase === "preparing" && (
+              <p className="mt-3 flex items-center gap-2 text-sm text-[var(--dim)]">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Menyiapkan unduhan{" "}
+                {singleVideo
+                  ? (singleVideo.title ?? "video")
+                  : `Episode ${download.state.episode}`}{" "}
+                di server…
+              </p>
+            )}
+            {download.state?.phase === "ready" && (
+              <p className="mt-3 text-sm text-[var(--dim)]">
+                {singleVideo
+                  ? (singleVideo.title ?? "Video")
+                  : `Episode ${download.state.episode}`}{" "}
+                siap diunduh — unduhan dimulai otomatis; kalau tidak mulai,
+                ketuk ikon unduh merah di sampingnya.
+              </p>
+            )}
+            {(dlError || download.state?.error) && (
+              <p className="mt-3 text-sm text-[var(--accent)]">
+                {dlError ?? download.state?.error}
+              </p>
+            )}
+            {providerLockMsg && (
+              <p className="mt-3 rounded-[var(--radius)] bg-[var(--surface)] p-3 text-sm leading-relaxed text-[var(--dim)]">
+                {providerLockMsg}
+              </p>
+            )}
+          </>
+        )}
+        {eps?.status === "ok" && eps.episodes.length === 0 && (
+          <p className="py-6 text-sm text-[var(--dim)]">Daftar episode belum tersedia dari provider ini.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Watch / player
+// ---------------------------------------------------------------------------
+
+type AudioOption = {
+  key: string;
+  code: string;
+  label: string;
+  // Index into the live track list (hls.js audioTracks or the native
+  // AudioTrackList); -1 when the option is display-only (single baked-in
+  // audio whose language the manifest does not name).
+  trackIndex: number;
+};
+
+type QualityOption = {
+  key: string;
+  label: string;
+  // hls.js level index; -1 = Otomatis (ABR); -2 = display-only (a plain
+  // media file serves exactly one rendition — nothing to switch).
+  level: number;
+};
+
+function Player({
+  src,
+  streamKind,
+  serverQualities,
+  provider,
+  dramaId,
+  episode,
+  subtitles,
+  audioLanguages,
+  mediaSession,
+  onRetry,
+}: {
+  src: string;
+  streamKind: "hls" | "file";
+  serverQualities: string[];
+  provider: string;
+  dramaId: string;
+  episode: number;
+  subtitles: { lang: string; label: string }[];
+  audioLanguages: { code: string; name: string }[];
+  // Server media session for this episode: every stream byte reaches the
+  // browser through this site's server, never from a provider host.
+  mediaSession: string | null;
+  // Asks the parent to re-resolve the stream (fresh media session) when
+  // the viewer taps Coba Lagi.
+  onRetry?: () => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const [audioOptions, setAudioOptions] = useState<AudioOption[]>([]);
+  const [audioKey, setAudioKey] = useState<string>("");
+  // "off" = tanpa subtitle; otherwise the provider's lang code for the track.
+  const [subtitleLang, setSubtitleLang] = useState<string>("off");
+  const [subtitleUrl, setSubtitleUrl] = useState<string | null>(null);
+  const [qualityOptions, setQualityOptions] = useState<QualityOption[]>([]);
+  const [qualityKey, setQualityKey] = useState<string>("auto");
+  const [buffering, setBuffering] = useState(true);
+  const [playerError, setPlayerError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  // Sesi putar FlexTV mati cepat (auth provider < ~8 menit): pemutar
+  // harus bisa membuang sesi basi dan minta sesi baru (onRetry =
+  // WatchView memanggil getPlayUrl ulang) tanpa kehilangan posisi
+  // penonton. positionRef menyimpan detik terakhir yang terputar;
+  // refreshAttemptsRef membatasi refresh otomatis sampai 2x per episode
+  // supaya stream yang memang rusak tetap menampilkan error jelas,
+  // bukan berputar tanpa henti.
+  const positionRef = useRef(0);
+  const refreshAttemptsRef = useRef(0);
+  const refreshingSessionRef = useRef(false);
+  const [sessionRefreshing, setSessionRefreshing] = useState(false);
+  // True while the server is still preparing this episode's file in the
+  // background (Melolo: decrypt + transcode, ~30 s the first time). The
+  // overlay then honestly says "Menyiapkan video…" instead of
+  // "Memuat video…", and the watchdog leaves the pipeline alone —
+  // preparation in progress is progress, not a stalled stream.
+  const [preparingFile, setPreparingFile] = useState(false);
+
+  // Episode baru mulai dari awal dengan anggaran refresh yang baru.
+  useEffect(() => {
+    positionRef.current = 0;
+    refreshAttemptsRef.current = 0;
+    refreshingSessionRef.current = false;
+    setSessionRefreshing(false);
+  }, [provider, dramaId, episode]);
+
+  // Default subtitle: Indonesian when the provider offers it for this
+  // episode, otherwise off. Reset whenever the episode changes.
+  useEffect(() => {
+    const indo = subtitles.find((s) => isIndonesianLang(s.lang));
+    setSubtitleLang(indo ? indo.lang : "off");
+  }, [src, subtitles]);
+
+  // The subtitle file for the current selection, converted to WebVTT by the
+  // server (providers serve SRT, which a <track> element cannot render).
+  const subtitleTrack = useQuery({
+    queryKey: ["subtitleTrack", provider, dramaId, episode, subtitleLang],
+    queryFn: () =>
+      api.getSubtitleTrack({ provider, dramaId, episode, lang: subtitleLang }),
+    enabled: subtitleLang !== "off",
+  });
+
+  useEffect(() => {
+    if (subtitleLang === "off") {
+      setSubtitleUrl(null);
+      return;
+    }
+    const vtt = subtitleTrack.data?.status === "ok" ? subtitleTrack.data.vtt : null;
+    if (!vtt) {
+      setSubtitleUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
+    setSubtitleUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [subtitleLang, subtitleTrack.data]);
+
+  // Keep the chosen track visible (browsers default new tracks to hidden).
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !subtitleUrl) return;
+    const apply = () => {
+      for (let i = 0; i < video.textTracks.length; i++) {
+        const track = video.textTracks[i];
+        if (track) track.mode = "showing";
+      }
+    };
+    apply();
+    const timer = window.setTimeout(apply, 350);
+    return () => window.clearTimeout(timer);
+  }, [subtitleUrl]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    let hls: Hls | null = null;
+    let failures = 0;
+    let failed = false;
+    let detachNative: (() => void) | null = null;
+    setAudioOptions([]);
+    setAudioKey("");
+    setQualityOptions([]);
+    setQualityKey("auto");
+    setPlayerError(null);
+    setBuffering(true);
+    setPreparingFile(false);
+
+    // Sesi baru baru saja tiba setelah refresh otomatis: bersihkan
+    // penanda "sedang refresh" supaya kegagalan berikutnya boleh
+    // refresh lagi (sampai batas 2x per episode).
+    const wasResumingSession = refreshingSessionRef.current;
+    if (wasResumingSession) {
+      refreshingSessionRef.current = false;
+      setSessionRefreshing(false);
+    }
+
+    let watchdog1: number | null = null;
+    let watchdog2: number | null = null;
+    const clearWatchdogs = () => {
+      if (watchdog1 != null) window.clearTimeout(watchdog1);
+      watchdog1 = null;
+      if (watchdog2 != null) window.clearTimeout(watchdog2);
+      watchdog2 = null;
+    };
+    let cancelled = false;
+    const onWaiting = () => setBuffering(true);
+    const onPlaying = () => {
+      setBuffering(false);
+      clearWatchdogs();
+    };
+    const onCanPlay = () => {
+      setBuffering(false);
+      clearWatchdogs();
+    };
+    // Lacak posisi terakhir supaya refresh sesi bisa melanjutkan dari
+    // titik yang sama, bukan dari awal episode.
+    const onTimeUpdate = () => {
+      if (Number.isFinite(video.currentTime) && video.currentTime > 0) {
+        positionRef.current = video.currentTime;
+      }
+    };
+    // Cari ke posisi tersimpan begitu metadata tersedia, lalu lanjutkan
+    // memutar bila pemutaran memang sudah berjalan sebelum sesi
+    // diperbarui. Tanpa posisi tersimpan (pos <= 2) ini no-op.
+    const resumeFromSavedPosition = () => {
+      const pos = positionRef.current;
+      if (pos <= 2) return;
+      if (
+        Number.isFinite(video.duration) &&
+        video.duration > 0 &&
+        pos >= video.duration - 2
+      ) {
+        return;
+      }
+      try {
+        video.currentTime = pos;
+      } catch {
+        // metadata belum siap; loadedmetadata berikutnya mencoba lagi
+      }
+      if (wasResumingSession) {
+        video.play().catch(() => {
+          // autoplay ditolak peramban: penonton mengetuk play sendiri,
+          // posisi tetap terjaga
+        });
+      }
+    };
+    video.addEventListener("waiting", onWaiting);
+    video.addEventListener("playing", onPlaying);
+    video.addEventListener("canplay", onCanPlay);
+    video.addEventListener("timeupdate", onTimeUpdate);
+    video.addEventListener("loadedmetadata", resumeFromSavedPosition);
+
+    const fail = (message: string) => {
+      failed = true;
+      clearWatchdogs();
+      setBuffering(false);
+      setPlayerError(message);
+    };
+    // Buang sesi yang kedaluwarsa dan minta sesi baru ke parent
+    // (getPlayUrl baru). False bila tidak ada jalan refresh (tanpa
+    // onRetry, sedang refresh, atau sudah 2x) — pemanggil lalu
+    // menampilkan error yang jelas.
+    const requestFreshSession = (): boolean => {
+      if (
+        !onRetry ||
+        refreshingSessionRef.current ||
+        refreshAttemptsRef.current >= 2
+      ) {
+        return false;
+      }
+      refreshAttemptsRef.current += 1;
+      refreshingSessionRef.current = true;
+      setSessionRefreshing(true);
+      setPlayerError(null);
+      setBuffering(true);
+      onRetry();
+      return true;
+    };
+    // True while a server-side prepare (file copy / decrypt /
+    // transcode / native playlist) is still running in the background
+    // for this episode. While it is, the watchdog must NOT refresh the
+    // session or give up: the prepare is keyed by the file itself on
+    // the server, so a new session would only restart the wait, and
+    // the old behaviour looped forever on "Memuat video…" for files
+    // whose preparation takes ~30 s (Melolo).
+    let prepareActive = false;
+    // Watchdog: bila pipeline tidak menghasilkan apa pun yang bisa
+    // diputar dalam 25 detik, kemungkinan sesi sudah kedaluwarsa
+    // sebelum manifest sempat dimuat (macet di "Memuat video…") —
+    // coba sesi baru dulu, jangan langsung jalan buntu.
+    const onWatchdog = (final: boolean) => {
+      if (failed) return;
+      if (video.readyState >= 2 || video.duration > 0) return;
+      if (prepareActive) {
+        // Penyiapan di server masih berjalan — itu kemajuan nyata.
+        // Periksa lagi nanti; polling prepare sendiri yang membatasi
+        // total waktu tunggu dan menampilkan error bila gagal.
+        watchdog2 = window.setTimeout(() => onWatchdog(true), 20000);
+        return;
+      }
+      if (refreshingSessionRef.current) {
+        if (!final) {
+          watchdog2 = window.setTimeout(() => onWatchdog(true), 20000);
+          return;
+        }
+        // Sesi baru tak kunjung tiba (refetch gagal/lambat): tampilkan
+        // error jelas; bila sesi baru akhirnya tiba, effect berjalan
+        // ulang dan error ini terhapus.
+        fail(
+          "Sesi putar tidak bisa diperbarui. Ketuk Coba Lagi untuk memuat ulang episode ini.",
+        );
+        return;
+      }
+      if (!final && requestFreshSession()) {
+        watchdog2 = window.setTimeout(() => onWatchdog(true), 20000);
+        return;
+      }
+      fail(
+        "Stream video terlalu lama dimuat. Coba lagi sebentar, atau periksa koneksimu.",
+      );
+    };
+    // Direct files (MP4) and native-HLS playback run from copies the
+    // server prepared on this site's own origin (prepareMediaFile /
+    // prepareNativePlaylist) — the element never loads a provider URL.
+    const attachPrepared = (
+      prepare: () => Promise<{
+        status: string;
+        message: string | null;
+        fileUrl: string | null;
+      }>,
+    ) => {
+      if (!mediaSession) {
+        fail("Sesi putar tidak tersedia. Muat ulang halaman lalu coba lagi.");
+        return;
+      }
+      setBuffering(true);
+      // The server prepares the file as a background job: the first
+      // call starts it, later calls report "preparing" until the file
+      // is stored. Poll patiently (the job is keyed by the file on the
+      // server, so polling never restarts the work) with a generous
+      // cap; the watchdog leaves this loop alone via prepareActive.
+      prepareActive = true;
+      setPreparingFile(true);
+      const deadline = Date.now() + 240000;
+      let transientErrors = 0;
+      const poll = async (): Promise<void> => {
+        for (;;) {
+          let res: {
+            status: string;
+            message: string | null;
+            fileUrl: string | null;
+          } | null = null;
+          try {
+            res = await prepare();
+          } catch {
+            res = null;
+          }
+          if (cancelled) return;
+          if (res && res.status === "ok" && res.fileUrl) {
+            prepareActive = false;
+            setPreparingFile(false);
+            video.src = res.fileUrl;
+            video.load();
+            return;
+          }
+          if (res && res.status === "preparing") {
+            transientErrors = 0;
+            if (Date.now() > deadline) {
+              prepareActive = false;
+              setPreparingFile(false);
+              fail(
+                "Server terlalu lama menyiapkan video ini. Ketuk Coba Lagi untuk melanjutkan penyiapan.",
+              );
+              return;
+            }
+            await new Promise((r) => window.setTimeout(r, 2500));
+            if (cancelled) return;
+            continue;
+          }
+          // api_error. Sesi kedaluwarsa → minta sesi baru (penyiapan
+          // di server tidak ikut hilang, ia dihitung per file).
+          // Kesalahan lain biasanya sesaat (satu irisan penyiapan
+          // gagal): polling beberapa kali lagi dulu — irisan di
+          // server berlanjut dari tahap terakhir — sebelum menyerah.
+          const sessionExpired =
+            res?.message != null && res.message.includes("kedaluwarsa");
+          if (!sessionExpired && transientErrors < 5) {
+            transientErrors += 1;
+            await new Promise((r) => window.setTimeout(r, 3000));
+            if (cancelled) return;
+            continue;
+          }
+          prepareActive = false;
+          setPreparingFile(false);
+          if (!requestFreshSession()) {
+            fail(
+              res?.message ??
+                "Stream tidak bisa disiapkan dari server. Coba lagi sebentar.",
+            );
+          }
+          return;
+        }
+      };
+      void poll();
+    };
+    const attachFile = () =>
+      attachPrepared(() =>
+        api.prepareMediaFile({ session: mediaSession ?? "" }),
+      );
+    const attachNativeHls = () =>
+      attachPrepared(() =>
+        api.prepareNativePlaylist({ session: mediaSession ?? "" }),
+      );
+    const onNativeError = () => {
+      if (video.error && video.readyState < 2) {
+        fail(
+          "Stream tidak bisa dimuat. Periksa koneksi lalu coba lagi.",
+        );
+      }
+    };
+    // A media playlist carries no resolution in its manifest; once the
+    // element knows the real frame size, label the single quality with it.
+    const onQualityMeta = () => {
+      const vh = video.videoHeight;
+      if (vh > 0) {
+        setQualityOptions((prev) =>
+          prev.map((o) =>
+            o.key === "only" && o.label === "Kualitas bawaan"
+              ? { ...o, label: `${vh}p` }
+              : o,
+          ),
+        );
+      }
+    };
+    video.addEventListener("loadedmetadata", onQualityMeta);
+
+    const adoptTracks = (
+      tracks: { name?: string; lang?: string }[],
+      currentIndex: number,
+    ) => {
+      if (tracks.length === 0) return;
+      const options = tracks.map((t, i) => {
+        const code = t.lang ?? t.name ?? "";
+        return {
+          key: `track-${i}`,
+          code,
+          label: langLabel(code, t.name),
+          trackIndex: i,
+        };
+      });
+      setAudioOptions(options);
+      // Prefer the Indonesian dub when the stream carries one.
+      const indoIdx = options.findIndex((o) => isIndonesianLang(o.code));
+      const initialIdx =
+        indoIdx >= 0 ? indoIdx : currentIndex >= 0 ? currentIndex : 0;
+      const initial = options[initialIdx];
+      if (initial) {
+        setAudioKey(initial.key);
+        if (initialIdx !== currentIndex) {
+          if (hls) hls.audioTrack = initialIdx;
+          const nativeTracks = (
+            video as HTMLVideoElement & {
+              audioTracks?: {
+                length: number;
+                [index: number]: { enabled: boolean };
+              };
+            }
+          ).audioTracks;
+          if (nativeTracks) {
+            for (let i = 0; i < nativeTracks.length; i++) {
+              const nt = nativeTracks[i];
+              if (nt) nt.enabled = i === initialIdx;
+            }
+          }
+        }
+      }
+    };
+
+    if (streamKind === "hls" && Hls.isSupported()) {
+      // Main-thread demuxing (no blob worker — worker creation is blocked
+      // in some WebViews, which silently stalled playback), start at the
+      // lowest level so video appears fast, then let ABR ramp up; bounded
+      // buffers keep the preload light instead of pulling every variant.
+      hls = new Hls({
+        enableWorker: false,
+        startLevel: 0,
+        maxBufferLength: 30,
+        maxMaxBufferLength: 60,
+        manifestLoadingMaxRetry: 2,
+        levelLoadingMaxRetry: 3,
+        fragLoadingMaxRetry: 3,
+        // Every playlist/segment/key request goes through the server
+        // proxy (media session), never to the provider host directly.
+        ...(mediaSession ? { loader: makeProxyLoader(mediaSession) } : {}),
+      });
+      hlsRef.current = hls;
+      hls.loadSource(src);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_event, data) => {
+        adoptTracks(
+          data.audioTracks.map((t) => ({ name: t.name, lang: t.lang })),
+          hls?.audioTrack ?? -1,
+        );
+      });
+      hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+        const seen = new Set<string>();
+        const opts: QualityOption[] = [];
+        (data.levels ?? []).forEach((lv, i) => {
+          const label =
+            lv.height > 0
+              ? `${lv.height}p`
+              : lv.bitrate >= 100000
+                ? `${Math.round(lv.bitrate / 1000)} kbps`
+                : "Kualitas bawaan";
+          if (seen.has(label)) return;
+          seen.add(label);
+          opts.push({ key: `level-${i}`, label, level: i });
+        });
+        if (opts.length > 1) {
+          setQualityOptions([
+            { key: "auto", label: "Otomatis", level: -1 },
+            ...opts,
+          ]);
+          setQualityKey("auto");
+        } else if (opts.length === 1 && opts[0]) {
+          // A media playlist (e.g. FlexTV) has exactly one real quality —
+          // offer just that one, honestly.
+          setQualityOptions([{ ...opts[0], key: "only" }]);
+          setQualityKey("only");
+        }
+        // Manifest baru (termasuk setelah refresh sesi) dimuat lewat
+        // proxy dengan sesi ini SEBELUM segmen mana pun — urutan itu
+        // yang membuat segmen FlexTV dikenali server. Lanjutkan dari
+        // posisi terakhir bila ini hasil refresh sesi.
+        resumeFromSavedPosition();
+      });
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (!data.fatal) return;
+        // Sesi baru sedang dalam perjalanan: abaikan error dari
+        // instance lama sampai effect berjalan ulang dengan sesi baru.
+        if (refreshingSessionRef.current) return;
+        failures += 1;
+        if (failures === 1) {
+          try {
+            if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+              hls?.recoverMediaError();
+            } else {
+              hls?.startLoad();
+            }
+          } catch {
+            // instance already gone; the next failure surfaces the error
+          }
+          return;
+        }
+        if (failures === 2) {
+          // Sesi (auth provider) kemungkinan kedaluwarsa di tengah
+          // jalan: buang hls.js, minta sesi baru, lanjutkan dari posisi
+          // terakhir. Loader baru memakai sesi baru dan memuat manifest
+          // lewat proxy sebelum segmen mana pun.
+          if (requestFreshSession()) {
+            const inst = hls;
+            hls = null;
+            if (hlsRef.current === inst) hlsRef.current = null;
+            inst?.destroy();
+            return;
+          }
+          const inst = hls;
+          hls = null;
+          if (hlsRef.current === inst) hlsRef.current = null;
+          inst?.destroy();
+          fail(
+            "Sesi putar sudah kedaluwarsa dan tidak bisa diperbarui otomatis. Ketuk Coba Lagi untuk memuat ulang episode ini.",
+          );
+          return;
+        }
+        fail(
+          "Stream video gagal dimuat. Coba lagi sebentar, atau periksa koneksimu.",
+        );
+      });
+    } else if (streamKind === "hls") {
+      // Native HLS (no MSE — mis. WebView iOS): the element plays a
+      // playlist whose segments the server copied to this site's own
+      // storage (prepareNativePlaylist); audio renditions surface on
+      // its own AudioTrackList once metadata is in. Jalan ini hanya
+      // dipakai bila peramban memang bisa memutar HLS native — bila
+      // tidak bisa, jangan diam-diam gagal: beri pesan jelas dan
+      // sarankan Chrome (tombol Coba Lagi tetap tersedia di overlay).
+      if (!video.canPlayType("application/vnd.apple.mpegurl")) {
+        fail(
+          "Peramban ini tidak mendukung pemutaran video ini. Coba buka website ini di Chrome, lalu putar lagi episodenya.",
+        );
+      } else {
+        attachNativeHls();
+        const onMeta = () => {
+          const nativeTracks = (
+            video as HTMLVideoElement & {
+              audioTracks?: {
+                length: number;
+                [index: number]: { enabled: boolean; language?: string; label?: string };
+              };
+            }
+          ).audioTracks;
+          if (nativeTracks && nativeTracks.length > 0) {
+            const list: { name?: string; lang?: string }[] = [];
+            let current = -1;
+            for (let i = 0; i < nativeTracks.length; i++) {
+              const nt = nativeTracks[i];
+              if (!nt) continue;
+              list.push({ name: nt.label, lang: nt.language });
+              if (nt.enabled) current = i;
+            }
+            adoptTracks(list, current);
+          }
+        };
+      video.addEventListener("loadedmetadata", onMeta);
+      detachNative = () => video.removeEventListener("loadedmetadata", onMeta);
+      video.addEventListener("error", onNativeError);
+      }
+    } else {
+      // Plain media file: play the server-prepared copy on this origin.
+      attachFile();
+      video.addEventListener("error", onNativeError);
+    }
+    // Watchdog: bila pipeline tidak menghasilkan apa pun yang bisa
+    // diputar dalam 25 detik, coba sesi baru dulu (kemungkinan sesi
+    // kedaluwarsa sebelum manifest dimuat) sebelum menampilkan error.
+    watchdog1 = window.setTimeout(() => onWatchdog(false), 25000);
+
+    return () => {
+      cancelled = true;
+      clearWatchdogs();
+      video.removeEventListener("waiting", onWaiting);
+      video.removeEventListener("playing", onPlaying);
+      video.removeEventListener("canplay", onCanPlay);
+      video.removeEventListener("timeupdate", onTimeUpdate);
+      video.removeEventListener("loadedmetadata", resumeFromSavedPosition);
+      video.removeEventListener("loadedmetadata", onQualityMeta);
+      video.removeEventListener("error", onNativeError);
+      detachNative?.();
+      hls?.destroy();
+      if (hlsRef.current === hls) hlsRef.current = null;
+    };
+  }, [src, streamKind, reloadNonce, mediaSession]);
+
+  // Fall back to the server-read manifest audio list when the player itself
+  // exposes no track list (e.g. metadata not ready yet).
+  const effectiveAudioOptions: AudioOption[] =
+    audioOptions.length > 0
+      ? audioOptions
+      : audioLanguages.map((a, i) => ({
+          key: `server-${i}`,
+          code: a.code,
+          label: langLabel(a.code, a.name),
+          trackIndex: -1,
+        }));
+
+  const onAudioChange = (key: string) => {
+    setAudioKey(key);
+    const option = effectiveAudioOptions.find((o) => o.key === key);
+    if (!option || option.trackIndex < 0) return;
+    if (hlsRef.current) {
+      hlsRef.current.audioTrack = option.trackIndex;
+      return;
+    }
+    const video = videoRef.current;
+    const nativeTracks = (
+      video as (HTMLVideoElement & {
+        audioTracks?: {
+          length: number;
+          [index: number]: { enabled: boolean };
+        };
+      }) | null
+    )?.audioTracks;
+    if (nativeTracks) {
+      for (let i = 0; i < nativeTracks.length; i++) {
+        const nt = nativeTracks[i];
+        if (nt) nt.enabled = i === option.trackIndex;
+      }
+    }
+  };
+
+  const onSubtitleChange = (value: string) => {
+    setSubtitleLang(value);
+  };
+
+  const onQualityChange = (key: string) => {
+    setQualityKey(key);
+    const option = qualityOptions.find((o) => o.key === key);
+    if (!option || !hlsRef.current) return;
+    // A level index locks that rendition; -1 hands control back to ABR
+    // (Otomatis), which still starts low and ramps with the connection.
+    hlsRef.current.currentLevel = option.level;
+  };
+
+  // Plain media files serve one rendition: show the quality the server
+  // actually picked for the stream (its 720p variant when offered) as a
+  // display-only option instead of pretending it can be switched.
+  const servedQuality = serverQualities.includes("720")
+    ? "720"
+    : (serverQualities[serverQualities.length - 1] ?? "720");
+  const fileQualityOptions: QualityOption[] =
+    streamKind === "file" && serverQualities.length > 0
+      ? [{ key: "file", label: `${servedQuality}p`, level: -2 }]
+      : [];
+  const shownQualityOptions =
+    qualityOptions.length > 0 ? qualityOptions : fileQualityOptions;
+  const qualityValue = shownQualityOptions.some((o) => o.key === qualityKey)
+    ? qualityKey
+    : (shownQualityOptions[0]?.key ?? "auto");
+
+  const selectedSubtitle =
+    subtitleLang === "off"
+      ? null
+      : (subtitles.find((s) => s.lang === subtitleLang) ?? null);
+
+  return (
+    <div>
+      <div className="relative">
+        <video
+          ref={videoRef}
+          controls
+          playsInline
+          preload="metadata"
+          className="aspect-video w-full bg-black"
+          aria-label="Pemutar video drama"
+        >
+          {subtitleUrl && selectedSubtitle && (
+            <track
+              key={`${selectedSubtitle.lang}-${subtitleUrl}`}
+              kind="subtitles"
+              src={subtitleUrl}
+              srcLang={selectedSubtitle.lang.replace("_", "-")}
+              label={langLabel(selectedSubtitle.lang, selectedSubtitle.label)}
+              default
+            />
+          )}
+        </video>
+        {buffering && !playerError && (
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/45 text-white">
+            <Loader2 className="h-8 w-8 animate-spin" />
+            <span className="text-sm font-semibold">
+              {sessionRefreshing
+                ? "Sesi putar kedaluwarsa — memuat ulang…"
+                : preparingFile
+                  ? "Menyiapkan video…"
+                  : "Memuat video…"}
+            </span>
+            {preparingFile && !sessionRefreshing && (
+              <span className="px-6 text-center text-xs text-white/75">
+                Video sedang disiapkan di server — pertama kali biasanya
+                kurang dari satu menit, setelah itu langsung cepat.
+              </span>
+            )}
+          </div>
+        )}
+        {playerError && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80 px-6 text-center text-white">
+            <AlertTriangle className="h-8 w-8 text-[var(--gold)]" />
+            <p className="text-sm leading-relaxed">{playerError}</p>
+            <button
+              type="button"
+              onClick={() => {
+                // Coba Lagi manual mendapat anggaran refresh baru dan
+                // tetap lanjut dari posisi terakhir yang tersimpan.
+                refreshAttemptsRef.current = 0;
+                setReloadNonce((n) => n + 1);
+                onRetry?.();
+              }}
+              className="mt-1 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Coba Lagi
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+        <label className="flex min-h-11 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--text)]">
+          <Volume2 className="h-4 w-4 shrink-0 text-[var(--dim)]" aria-hidden />
+          <span className="sr-only">Bahasa audio</span>
+          {effectiveAudioOptions.length > 0 ? (
+            <select
+              aria-label="Bahasa audio"
+              value={audioKey}
+              onChange={(e) => onAudioChange(e.target.value)}
+              className="min-h-8 bg-transparent font-semibold outline-none"
+            >
+              {effectiveAudioOptions.map((o) => (
+                <option key={o.key} value={o.key}>
+                  Audio: {o.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="font-semibold">Audio: bawaan provider</span>
+          )}
+        </label>
+
+        <label className="flex min-h-11 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--text)]">
+          <Gauge className="h-4 w-4 shrink-0 text-[var(--dim)]" aria-hidden />
+          <span className="sr-only">Kualitas video</span>
+          {shownQualityOptions.length > 0 ? (
+            <select
+              aria-label="Kualitas video"
+              value={qualityValue}
+              onChange={(e) => onQualityChange(e.target.value)}
+              disabled={
+                shownQualityOptions.length === 1 &&
+                shownQualityOptions[0]?.level === -2
+              }
+              className="min-h-8 bg-transparent font-semibold outline-none disabled:opacity-70"
+            >
+              {shownQualityOptions.map((o) => (
+                <option key={o.key} value={o.key}>
+                  Kualitas: {o.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="font-semibold">Kualitas: Otomatis</span>
+          )}
+        </label>
+
+        <label className="flex min-h-11 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--text)]">
+          <Captions className="h-4 w-4 shrink-0 text-[var(--dim)]" aria-hidden />
+          <span className="sr-only">Bahasa subtitle</span>
+          <select
+            aria-label="Bahasa subtitle"
+            value={subtitleLang}
+            onChange={(e) => onSubtitleChange(e.target.value)}
+            className="min-h-8 bg-transparent font-semibold outline-none"
+          >
+            <option value="off">Subtitle: Nonaktif</option>
+            {subtitles.map((s) => (
+              <option key={s.lang} value={s.lang}>
+                Subtitle: {langLabel(s.lang, s.label)}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {subtitleLang !== "off" && subtitleTrack.isFetching && (
+          <span className="flex items-center gap-1.5 text-xs text-[var(--dim)]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Memuat subtitle…
+          </span>
+        )}
+      </div>
+      {subtitleLang !== "off" &&
+        subtitleTrack.data &&
+        subtitleTrack.data.status !== "ok" && (
+          <p className="px-4 pt-2 text-sm text-[var(--accent)]">
+            {subtitleTrack.data.message ??
+              "Subtitle tidak bisa dimuat untuk episode ini."}
+          </p>
+        )}
+      {subtitles.length === 0 && (
+        <p className="px-4 pt-2 text-xs text-[var(--dim)]">
+          Provider ini tidak menyediakan subtitle untuk episode ini.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function WatchView({
+  provider,
+  dramaId,
+  title,
+  cover,
+  episode,
+  onBack,
+  onChangeEpisode,
+  onSubscribe,
+  onOpenSettings,
+}: {
+  provider: string;
+  dramaId: string;
+  title: string;
+  cover: string | null;
+  episode: number;
+  onBack: () => void;
+  onChangeEpisode: (episode: number) => void;
+  onSubscribe: () => void;
+  onOpenSettings: () => void;
+}) {
+  const play = useQuery({
+    queryKey: ["play", provider, dramaId, episode],
+    queryFn: () =>
+      api.getPlayUrl({
+        provider,
+        dramaId,
+        episode,
+        supportsHevc: browserSupportsHevc(),
+      }),
+    // Selalu sesi BARU saat Play ditekan: jangan pakai hasil cache
+    // (mis. dari halaman detail) — auth stream FlexTV kedaluwarsa
+    // dalam hitungan menit, jadi sesi lama macet di "Memuat video…".
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+  });
+  const episodes = useQuery({
+    queryKey: ["episodes", provider, dramaId],
+    queryFn: () => api.getEpisodes({ provider, dramaId, page: 1 }),
+  });
+  const record = useMutation({
+    mutationFn: () =>
+      api.recordHistory({ provider, dramaId, title, cover, episode }),
+  });
+  const download = useEpisodeDownload();
+  const recordedFor = useRef<string>("");
+  const [providerLockMsg, setProviderLockMsg] = useState<string | null>(null);
+  useEffect(() => {
+    if (play.data?.status === "ok") {
+      const key = `${provider}:${dramaId}:${episode}`;
+      if (recordedFor.current !== key) {
+        recordedFor.current = key;
+        record.mutate();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [play.data?.status, provider, dramaId, episode]);
+
+  const eps = episodes.data;
+  const total = eps?.totalEpisodes ?? null;
+  // Episodes the PROVIDER itself locks (iDrama 2+: its own coins, not
+  // the site's subscription) render locked for everyone, and tapping
+  // one shows the provider's honest explanation instead of the
+  // subscription pitch.
+  const providerLockedFrom = eps?.providerLockedFrom ?? null;
+  const providerLockMessage = eps?.providerLockMessage ?? null;
+  const epEntry = eps?.episodes.find((e) => e.number === episode);
+  // Only when the provider's episode list carries an honest note
+  // (RapidTV's single title video) is the entry's own title used as
+  // the label — ordinary providers keep the "Episode N" label even
+  // when their episodes carry chapter names.
+  const titledLabel = eps?.note ? (epEntry?.title ?? null) : null;
+
+  return (
+    <div className="pb-6">
+      <div className="flex items-center gap-2 px-3 py-2.5">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Kembali ke detail drama"
+          className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--text)]"
+        >
+          <ChevronLeft className="h-6 w-6" />
+        </button>
+        <div className="min-w-0">
+          <p className="line-clamp-1 font-bold text-[var(--text)]">{title}</p>
+          <p className="text-xs text-[var(--dim)]">
+            {titledLabel ?? `Episode ${episode}`} · {providerName(provider)}
+          </p>
+        </div>
+      </div>
+
+      {play.isPending && (
+        <div className="flex aspect-video w-full items-center justify-center bg-black text-white/70">
+          <Loader2 className="h-7 w-7 animate-spin" />
+          <span className="ml-2 text-sm">Menyiapkan streaming…</span>
+        </div>
+      )}
+
+      {play.data?.status === "ok" && play.data.streamUrl && (
+        <Player
+          src={play.data.streamUrl}
+          streamKind={play.data.streamKind}
+          serverQualities={play.data.qualities}
+          provider={provider}
+          dramaId={dramaId}
+          episode={episode}
+          subtitles={play.data.subtitles}
+          audioLanguages={play.data.audioLanguages}
+          mediaSession={play.data.mediaSession}
+          onRetry={() => void play.refetch()}
+        />
+      )}
+
+      {play.data?.status === "ok" && play.data.streamUrl && (
+        <div className="px-4 pt-3">
+          {download.state?.episode === episode &&
+          download.state.phase === "ready" &&
+          download.state.fileUrl ? (
+            <a
+              href={download.state.fileUrl}
+              download={download.state.filename}
+              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+            >
+              <Download className="h-4 w-4" />
+              Unduh {titledLabel ?? `Episode ${episode}`}
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled={
+                download.state?.episode === episode &&
+                download.state.phase === "preparing"
+              }
+              onClick={() =>
+                void download.start(
+                  {
+                    downloadUrl: play.data?.downloadUrl ?? null,
+                    downloadKind: play.data?.downloadKind ?? null,
+                    streamUrl: play.data?.streamUrl ?? null,
+                    mediaSession: play.data?.mediaSession ?? null,
+                  },
+                  title,
+                  episode,
+                  titledLabel ?? undefined,
+                )
+              }
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-5 font-bold text-[var(--text)] disabled:opacity-60"
+            >
+              {download.state?.episode === episode &&
+              download.state.phase === "preparing" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+              {download.state?.episode === episode &&
+              download.state.phase === "preparing"
+                ? "Menyiapkan unduhan…"
+                : `Download ${titledLabel ?? `Episode ${episode}`}`}
+            </button>
+          )}
+          {download.state?.episode === episode &&
+            download.state.phase === "preparing" && (
+              <p className="mt-2 text-sm text-[var(--dim)]">
+                File sedang disiapkan di server — setelah siap, unduhan mulai
+                otomatis.
+              </p>
+            )}
+          {download.state?.episode === episode && download.state.error && (
+            <p className="mt-2 text-sm text-[var(--accent)]">{download.state.error}</p>
+          )}
+          {download.state?.episode === episode &&
+            download.state.phase === "ready" && (
+              <p className="mt-2 text-sm text-[var(--dim)]">
+                File siap — unduhan dimulai otomatis; kalau tidak mulai, ketuk
+                tombol Unduh di atas.
+              </p>
+            )}
+        </div>
+      )}
+
+      {play.data?.status === "locked" && (
+        <div className="mx-4 mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-6 text-center">
+          <Lock className="mx-auto h-9 w-9 text-[var(--gold)]" />
+          <h2 className="mt-3 text-lg font-bold text-[var(--text)]">Episode khusus pelanggan</h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">{play.data.message}</p>
+          <button
+            type="button"
+            onClick={onSubscribe}
+            className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-6 font-bold text-[var(--accent-ink)]"
+          >
+            <Crown className="h-4 w-4" /> Langganan Rp25.000/bulan
+          </button>
+        </div>
+      )}
+
+      {play.data && (play.data.status === "not_connected" || play.data.status === "api_error") && (
+        <CatalogNotice
+          status={play.data.status}
+          message={play.data.message}
+          onOpenSettings={onOpenSettings}
+          onRetry={() => play.refetch()}
+        />
+      )}
+
+      {!eps?.note && (
+        <div className="mt-4 flex items-center justify-between px-4">
+          <button
+            type="button"
+            disabled={episode <= 1}
+            onClick={() => onChangeEpisode(episode - 1)}
+            className="min-h-11 rounded-full border border-[var(--border)] px-4 font-semibold text-[var(--text)] disabled:opacity-40"
+          >
+            ← Eps {episode - 1}
+          </button>
+          <button
+            type="button"
+            disabled={total != null && episode >= total}
+            onClick={() => onChangeEpisode(episode + 1)}
+            className="min-h-11 rounded-full border border-[var(--border)] px-4 font-semibold text-[var(--text)] disabled:opacity-40"
+          >
+            Eps {episode + 1} →
+          </button>
+        </div>
+      )}
+
+      {eps?.note && (
+        <p className="mx-4 mt-6 rounded-[var(--radius)] bg-[var(--surface)] p-3 text-sm leading-relaxed text-[var(--dim)]">
+          {eps.note}
+        </p>
+      )}
+
+      {eps?.status === "ok" && !eps.note && eps.episodes.length > 0 && (
+        <div className="px-4">
+          <h2 className="mt-6 text-base font-bold text-[var(--text)]">Semua Episode</h2>
+          <div className="mt-3 grid grid-cols-5 gap-2 sm:grid-cols-8">
+            {eps.episodes.map((ep) => {
+              const pLocked =
+                providerLockedFrom != null && ep.number >= providerLockedFrom;
+              const locked =
+                pLocked ||
+                (!eps.subscribed && (ep.number > eps.freePreviewEpisodes || ep.locked));
+              const current = ep.number === episode;
+              return (
+                <button
+                  key={ep.number}
+                  type="button"
+                  onClick={() =>
+                    pLocked
+                      ? setProviderLockMsg(providerLockMessage)
+                      : locked
+                        ? onSubscribe()
+                        : onChangeEpisode(ep.number)
+                  }
+                  aria-label={
+                    pLocked
+                      ? `Episode ${ep.number} terkunci di provider`
+                      : locked
+                        ? `Episode ${ep.number} terkunci, buka halaman langganan`
+                        : `Putar episode ${ep.number}`
+                  }
+                  className={`relative flex min-h-11 items-center justify-center rounded-[var(--radius)] text-sm font-bold ${
+                    current
+                      ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                      : locked
+                        ? "bg-[var(--surface)] text-[var(--dim)]"
+                        : "bg-[var(--surface-2)] text-[var(--text)]"
+                  }`}
+                >
+                  {ep.number}
+                  {locked && <Lock className="absolute right-1 top-1 h-3 w-3 text-[var(--gold)]" />}
+                </button>
+              );
+            })}
+          </div>
+          {providerLockMsg && (
+            <p className="mt-3 rounded-[var(--radius)] bg-[var(--surface)] p-3 text-sm leading-relaxed text-[var(--dim)]">
+              {providerLockMsg}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Favorites
+// ---------------------------------------------------------------------------
+
+function FavoritesView({
+  onOpen,
+}: {
+  onOpen: (item: DramaItem) => void;
+}) {
+  const favorites = useQuery({
+    queryKey: ["favorites"],
+    queryFn: () => api.listFavorites({}),
+  });
+  if (favorites.isPending) return <LoadingRow label="Memuat favorit…" />;
+  const items: DramaItem[] = (favorites.data?.favorites ?? []).map((f) => ({
+    id: f.dramaId,
+    provider: f.provider,
+    title: f.title,
+    cover: f.cover,
+    rating: f.rating,
+    episodes: f.episodes,
+    genre: null,
+    language: null,
+  }));
+  return (
+    <div className="px-4 pb-6 pt-4">
+      <h1 className="text-2xl font-extrabold text-[var(--text)]">Favorit Saya</h1>
+      {items.length === 0 ? (
+        <div className="py-14 text-center">
+          <Bookmark className="mx-auto h-9 w-9 text-[var(--dim)]" />
+          <p className="mt-3 text-sm text-[var(--dim)]">
+            Belum ada drama favorit. Ketuk ikon penanda di halaman detail drama untuk menyimpan.
+          </p>
+        </div>
+      ) : (
+        <div className="mt-4">
+          <PosterGrid items={items} onOpen={onOpen} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Subscription
+// ---------------------------------------------------------------------------
+
+function SubscribeView({
+  subscription,
+  onChanged,
+}: {
+  subscription: Subscription | undefined;
+  onChanged: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const start = useMutation({
+    mutationFn: async () => api.startSubscription({ name: name.trim(), whatsapp: whatsapp.trim() }),
+    onSuccess: () => {
+      setActionError(null);
+      onChanged();
+    },
+    onError: () => setActionError("Gagal membuat pesanan langganan. Periksa isian lalu coba lagi."),
+  });
+  const confirm = useMutation({
+    mutationFn: async () => api.confirmSubscriptionPaid({}),
+    onSuccess: () => {
+      setActionError(null);
+      onChanged();
+    },
+    onError: () =>
+      setActionError("Belum ada pesanan yang menunggu pembayaran, atau aktivasi gagal. Coba lagi."),
+  });
+
+  const state = subscription?.state ?? "none";
+
+  return (
+    <div className="mx-auto max-w-md px-4 pb-6 pt-5">
+      <div className="rounded-[var(--radius)] bg-[var(--surface)] p-5">
+        <Crown className="h-9 w-9 text-[var(--gold)]" />
+        <h1 className="mt-3 text-2xl font-extrabold text-[var(--text)]">Langganan Premium</h1>
+        <p className="mt-1 text-4xl font-extrabold text-[var(--text)]">
+          Rp25.000
+          <span className="text-base font-semibold text-[var(--dim)]"> /bulan</span>
+        </p>
+        <ul className="mt-4 space-y-2 text-sm text-[var(--text)]">
+          {[
+            "Nonton semua drama dari semua provider DramaBuzz",
+            "Semua episode terbuka, tanpa kunci per episode",
+            "Berlaku 30 hari penuh sejak pembayaran terkonfirmasi",
+          ].map((line) => (
+            <li key={line} className="flex gap-2">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span>{line}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {state === "active" && subscription && (
+        <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5">
+          <p className="flex items-center gap-2 font-bold text-[var(--text)]">
+            <CheckCircle2 className="h-5 w-5 text-[var(--accent)]" /> Langganan aktif
+          </p>
+          <p className="mt-2 flex items-center gap-2 text-sm text-[var(--dim)]">
+            <CalendarClock className="h-4 w-4" />
+            {subscription.expiresAt
+              ? `Berlaku sampai ${formatDate(subscription.expiresAt)}`
+              : "Sedang aktif"}
+            {subscription.daysLeft != null && ` · sisa ${subscription.daysLeft} hari`}
+          </p>
+          <p className="mt-1 text-sm text-[var(--dim)]">Atas nama {subscription.name}</p>
+        </div>
+      )}
+
+      {state === "pending" && (
+        <div className="mt-4 rounded-[var(--radius)] border border-[var(--gold)] bg-[var(--surface)] p-5">
+          <h2 className="font-bold text-[var(--text)]">Pesanan menunggu pembayaran</h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
+            Atas nama {subscription?.name} ({subscription?.whatsapp}). Selesaikan pembayaran
+            Rp25.000 sesuai petunjuk yang diberikan admin lewat WhatsApp, lalu ketuk tombol di bawah
+            untuk mengaktifkan langganan 30 hari.
+          </p>
+          <button
+            type="button"
+            disabled={confirm.isPending}
+            onClick={() => confirm.mutate()}
+            className="mt-4 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+          >
+            {confirm.isPending ? "Mengaktifkan…" : "Saya Sudah Bayar — Aktifkan"}
+          </button>
+        </div>
+      )}
+
+      {(state === "none" || state === "expired") && (
+        <form
+          className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim().length < 2) {
+              setFormError("Isi nama kamu dulu (minimal 2 huruf).");
+              return;
+            }
+            if (whatsapp.trim().length < 8) {
+              setFormError("Isi nomor WhatsApp yang benar supaya admin bisa menghubungimu.");
+              return;
+            }
+            setFormError(null);
+            start.mutate();
+          }}
+        >
+          <h2 className="font-bold text-[var(--text)]">
+            {state === "expired" ? "Langganan berakhir — perpanjang lagi" : "Mulai langganan"}
+          </h2>
+          <label htmlFor="sub-name" className="mt-4 block text-sm font-semibold text-[var(--text)]">
+            Nama
+          </label>
+          <input
+            id="sub-name"
+            {...FIELDS.startSubscription.name}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Nama kamu"
+            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)] placeholder:text-[var(--dim)]"
+          />
+          <label htmlFor="sub-wa" className="mt-3 block text-sm font-semibold text-[var(--text)]">
+            Nomor WhatsApp
+          </label>
+          <input
+            id="sub-wa"
+            {...FIELDS.startSubscription.whatsapp}
+            value={whatsapp}
+            onChange={(e) => setWhatsapp(e.target.value)}
+            placeholder="08xxxxxxxxxx"
+            inputMode="tel"
+            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)] placeholder:text-[var(--dim)]"
+          />
+          {formError && <p className="mt-2 text-sm text-[var(--accent)]">{formError}</p>}
+          <button
+            type="submit"
+            disabled={start.isPending}
+            className="mt-4 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+          >
+            {start.isPending ? "Membuat pesanan…" : "Buat Pesanan Langganan"}
+          </button>
+          <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">
+            Setelah pesanan dibuat, admin menghubungimu lewat WhatsApp untuk pembayaran. Langganan
+            aktif 30 hari setelah pembayaran terkonfirmasi.
+          </p>
+        </form>
+      )}
+
+      {actionError && <p className="mt-3 text-sm text-[var(--accent)]">{actionError}</p>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Settings (DramaBuzz key)
+// ---------------------------------------------------------------------------
+
+function SettingsView({ onChanged }: { onChanged: () => void }) {
+  const settings = useQuery({
+    queryKey: ["apiSettings"],
+    queryFn: () => api.getApiSettings({}),
+  });
+  const [apiKey, setApiKey] = useState("");
+  const [keyError, setKeyError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<string | null>(null);
+
+  const save = useMutation({
+    mutationFn: async () => api.saveApiKey({ apiKey: apiKey.trim() }),
+    onSuccess: () => {
+      setApiKey("");
+      setSaveError(null);
+      setTestResult(null);
+      onChanged();
+    },
+    onError: () => setSaveError("Gagal menyimpan API key. Coba lagi."),
+  });
+  const remove = useMutation({
+    mutationFn: async () => api.removeApiKey({}),
+    onSuccess: () => {
+      setTestResult(null);
+      onChanged();
+    },
+    onError: () => setSaveError("Gagal menghapus API key. Coba lagi."),
+  });
+  const test = useMutation({
+    mutationFn: async () => api.testApiConnection({}),
+    onSuccess: (data) => {
+      if (data.status === "ok") {
+        setTestResult(
+          data.totalProviders != null
+            ? `Terhubung. ${data.onlineCount ?? 0} dari ${data.totalProviders} provider online.`
+            : "Terhubung ke DramaBuzz.",
+        );
+      } else {
+        setTestResult(data.message ?? "Koneksi gagal.");
+      }
+    },
+    onError: () => setTestResult("Tes koneksi gagal. Coba lagi."),
+  });
+
+  return (
+    <div className="mx-auto max-w-md px-4 pb-6 pt-5">
+      <h1 className="text-2xl font-extrabold text-[var(--text)]">Pengaturan</h1>
+
+      <section className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5">
+        <h2 className="flex items-center gap-2 font-bold text-[var(--text)]">
+          <KeyRound className="h-5 w-5 text-[var(--accent)]" /> Kunci API DramaBuzz
+        </h2>
+        {settings.data?.connected ? (
+          <p className="mt-2 text-sm text-[var(--dim)]">
+            Status: <span className="font-semibold text-[var(--text)]">terhubung</span> · Key{" "}
+            {settings.data.keyPreview}
+          </p>
+        ) : (
+          <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
+            Belum ada kunci API. Katalog dan streaming mengambil data langsung dari DramaBuzz,
+            jadi website ini butuh kunci DramaBuzz kamu dari{" "}
+            <a
+              href="https://api.dramabuzz.sbs/"
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold text-[var(--gold)] underline"
+            >
+              api.dramabuzz.sbs
+            </a>
+            , lalu tempel kuncinya di sini. Kunci tersimpan aman di server website ini dan tidak
+            pernah ditampilkan penuh.
+          </p>
+        )}
+
+        <form
+          className="mt-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (apiKey.trim().length < 8) {
+              setKeyError("Kunci terlalu pendek. Tempel kunci lengkap dari DramaBuzz.");
+              return;
+            }
+            setKeyError(null);
+            save.mutate();
+          }}
+        >
+          <label htmlFor="api-key" className="block text-sm font-semibold text-[var(--text)]">
+            {settings.data?.connected ? "Ganti API key" : "API key"}
+          </label>
+          <input
+            id="api-key"
+            {...FIELDS.saveApiKey.apiKey}
+            type="password"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder="Tempel kunci DramaBuzz…"
+            autoComplete="off"
+            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)] placeholder:text-[var(--dim)]"
+          />
+          {keyError && <p className="mt-2 text-sm text-[var(--accent)]">{keyError}</p>}
+          {saveError && <p className="mt-2 text-sm text-[var(--accent)]">{saveError}</p>}
+          <button
+            type="submit"
+            disabled={save.isPending}
+            className="mt-3 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+          >
+            {save.isPending ? "Menyimpan…" : "Simpan API Key"}
+          </button>
+        </form>
+
+        {settings.data?.connected && (
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              disabled={test.isPending}
+              onClick={() => test.mutate()}
+              className="min-h-11 flex-1 rounded-full border border-[var(--border)] font-semibold text-[var(--text)] disabled:opacity-50"
+            >
+              {test.isPending ? "Menghubungi…" : "Tes Koneksi"}
+            </button>
+            <button
+              type="button"
+              disabled={remove.isPending}
+              onClick={() => remove.mutate()}
+              aria-label="Putuskan API key"
+              className="flex min-h-11 w-12 items-center justify-center rounded-full border border-[var(--border)] text-[var(--accent)] disabled:opacity-50"
+            >
+              <Trash2 className="h-5 w-5" />
+            </button>
+          </div>
+        )}
+        {testResult && <p className="mt-3 text-sm text-[var(--dim)]">{testResult}</p>}
+      </section>
+
+      <section className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5 text-sm leading-relaxed text-[var(--dim)]">
+        <h2 className="font-bold text-[var(--text)]">Tentang sumber data</h2>
+        <p className="mt-2">
+          Semua drama, episode, dan URL streaming berasal dari{" "}
+          <a
+            href="https://api.dramabuzz.sbs/"
+            target="_blank"
+            rel="noreferrer"
+            className="font-semibold text-[var(--gold)] underline"
+          >
+            DramaBuzz
+          </a>{" "}
+          yang menggabungkan 47 platform drama pendek. Semua platform itu tampil di pemilih
+          provider di bagian atas website ini, dan semuanya memakai kunci yang sama. Provider
+          yang servernya sedang tidak merespons akan menampilkan pesan error-nya sendiri di
+          halaman provider itu. Website ini tidak menyimpan video apa pun — pemutaran memakai
+          URL streaming langsung dari API.
+        </p>
+      </section>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// App root
+// ---------------------------------------------------------------------------
+
+export function App() {
+  const queryClient = useQueryClient();
+  const [provider, setProvider] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem("dracin-provider");
+      return saved && /^[a-z0-9-]+$/.test(saved) ? saved : "dramabox";
+    } catch {
+      return "dramabox";
+    }
+  });
+  const [view, setView] = useState<View>({ name: "home" });
+
+  // The provider picker is driven by the live DramaBuzz directory: every
+  // platform DramaBuzz lists is shown, maintenance ones included.
+  const directory = useQuery({
+    queryKey: ["providers"],
+    queryFn: () => api.getProviders({}),
+  });
+  const providerList =
+    directory.data?.status === "ok" && directory.data.providers.length > 0
+      ? directory.data.providers
+      : FALLBACK_PROVIDERS;
+  const currentProviderEntry =
+    providerList.find((p) => p.slug === provider) ?? null;
+
+  useEffect(() => {
+    for (const p of providerList) providerNames.set(p.slug, p.name);
+  }, [providerList]);
+
+  // If the saved provider disappears from the directory, fall back to the
+  // first playable platform so the home feed never points at a stale slug
+  // (the list is already sorted playable-first by the server).
+  useEffect(() => {
+    if (directory.data?.status !== "ok") return;
+    if (!providerList.some((p) => p.slug === provider)) {
+      const firstPlayable =
+        providerList.find((p) => p.capability === "playable") ??
+        providerList.find((p) => p.status === "active") ??
+        providerList[0];
+      if (firstPlayable) setProvider(firstPlayable.slug);
+    }
+  }, [directory.data, providerList, provider]);
+
+  const subscription = useQuery({
+    queryKey: ["subscription"],
+    queryFn: () => api.getSubscription({}),
+  });
+  const subscribed = subscription.data?.state === "active";
+
+  const refreshAll = () => {
+    queryClient.invalidateQueries({ queryKey: ["apiSettings"] });
+    queryClient.invalidateQueries({ queryKey: ["providers"] });
+    queryClient.invalidateQueries({ queryKey: ["subscription"] });
+    queryClient.invalidateQueries({ queryKey: ["home"] });
+    queryClient.invalidateQueries({ queryKey: ["highlights"] });
+    queryClient.invalidateQueries({ queryKey: ["browse"] });
+    queryClient.invalidateQueries({ queryKey: ["searchAll"] });
+    queryClient.invalidateQueries({ queryKey: ["categories"] });
+    queryClient.invalidateQueries({ queryKey: ["genre"] });
+    queryClient.invalidateQueries({ queryKey: ["detail"] });
+    queryClient.invalidateQueries({ queryKey: ["episodes"] });
+    queryClient.invalidateQueries({ queryKey: ["play"] });
+  };
+
+  const changeProvider = (slug: string) => {
+    setProvider(slug);
+    try {
+      localStorage.setItem("dracin-provider", slug);
+    } catch {
+      // storage unavailable; provider just won't persist
+    }
+    if (view.name === "detail" || view.name === "watch" || view.name === "genre") {
+      setView({ name: "home" });
+    }
+  };
+
+  const openDetail = (item: DramaItem) =>
+    setView({ name: "detail", provider: item.provider, dramaId: item.id, fallback: item });
+
+  const openWatch = (
+    p: string,
+    dramaId: string,
+    title: string,
+    cover: string | null,
+    episode: number,
+  ) => setView({ name: "watch", provider: p, dramaId, title, cover, episode });
+
+  const goHome = () => setView({ name: "home" });
+  const goTab = (name: "home" | "browse" | "search" | "favorites" | "subscribe") => {
+    if (name === "home") setView({ name: "home" });
+    else if (name === "browse") setView({ name: "browse" });
+    else if (name === "search") setView({ name: "search" });
+    else if (name === "favorites") setView({ name: "favorites" });
+    else setView({ name: "subscribe" });
+  };
+  const goSubscribe = () => setView({ name: "subscribe" });
+  const goSettings = () => setView({ name: "settings" });
+
+  const navTab = (v: View["name"]): View["name"] =>
+    v === "detail" || v === "watch" || v === "genre" ? "home" : v;
+  const activeTab = navTab(view.name);
+
+  return (
+    <div className="min-h-screen bg-[var(--bg)] font-sans text-[var(--text)]">
+      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)] pt-safe">
+        <div className="flex items-center gap-2 px-3 py-2.5">
+          <button
+            type="button"
+            onClick={goHome}
+            className="flex shrink-0 items-center gap-1.5 font-extrabold tracking-tight text-[var(--text)]"
+            aria-label="Ke beranda aanjutawan drama"
+          >
+            <Clapperboard className="h-6 w-6 shrink-0 text-[var(--accent)]" />
+            <span className="whitespace-nowrap text-base sm:text-lg">
+              aanjutawan <span className="text-[var(--accent)]">drama</span>
+            </span>
+          </button>
+          <label className="sr-only" htmlFor="provider-select">
+            Provider drama
+          </label>
+          <select
+            id="provider-select"
+            value={provider}
+            onChange={(e) => changeProvider(e.target.value)}
+            className="ml-auto min-h-10 max-w-[170px] rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--text)]"
+          >
+            {PROVIDER_GROUPS.map((group) => {
+              const members = providerList.filter(
+                (p) => p.capability === group.capability,
+              );
+              if (members.length === 0) return null;
+              return (
+                <optgroup key={group.capability} label={group.label}>
+                  {members.map((p) => (
+                    <option key={p.slug} value={p.slug}>
+                      {p.name}
+                      {providerTotalSuffix(p)}
+                      {group.suffix}
+                    </option>
+                  ))}
+                </optgroup>
+              );
+            })}
+          </select>
+          <button
+            type="button"
+            onClick={() => setView({ name: "search" })}
+            aria-label="Cari drama"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--text)]"
+          >
+            <Search className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={goSettings}
+            aria-label="Pengaturan API"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--text)]"
+          >
+            <SettingsIcon className="h-5 w-5" />
+          </button>
+        </div>
+        {subscription.data?.state === "pending" && view.name !== "subscribe" && (
+          <button
+            type="button"
+            onClick={goSubscribe}
+            className="block w-full bg-[var(--gold)] px-4 py-2 text-center text-sm font-bold text-black"
+          >
+            Langgananmu menunggu pembayaran — ketuk untuk menyelesaikan
+          </button>
+        )}
+      </header>
+
+      <main className="pb-24">
+        {view.name === "home" && (
+          <HomeView
+            provider={provider}
+            subscribed={subscribed}
+            onOpen={openDetail}
+            onWatch={openWatch}
+            onOpenSettings={goSettings}
+            onOpenGenre={(genre) => setView({ name: "genre", genre })}
+            onSubscribe={goSubscribe}
+            onBrowse={() => setView({ name: "browse" })}
+          />
+        )}
+        {view.name === "browse" && (
+          <BrowseView
+            key={provider}
+            provider={provider}
+            knownTotal={currentProviderEntry?.totalCount ?? null}
+            knownTotalApprox={currentProviderEntry?.totalApprox ?? false}
+            onOpen={openDetail}
+            onOpenSettings={goSettings}
+          />
+        )}
+        {view.name === "search" && (
+          <SearchView
+            provider={provider}
+            onOpen={openDetail}
+            onOpenSettings={goSettings}
+            onOpenGenre={(genre) => setView({ name: "genre", genre })}
+          />
+        )}
+        {view.name === "genre" && (
+          <GenreView
+            key={`${provider}-${view.genre}`}
+            provider={provider}
+            genre={view.genre}
+            onOpen={openDetail}
+            onOpenSettings={goSettings}
+            onBack={goHome}
+          />
+        )}
+        {view.name === "favorites" && <FavoritesView onOpen={openDetail} />}
+        {view.name === "subscribe" && (
+          <SubscribeView
+            subscription={subscription.data}
+            onChanged={() => queryClient.invalidateQueries({ queryKey: ["subscription"] })}
+          />
+        )}
+        {view.name === "settings" && <SettingsView onChanged={refreshAll} />}
+        {view.name === "detail" && (
+          <DetailView
+            provider={view.provider}
+            dramaId={view.dramaId}
+            fallback={view.fallback}
+            onBack={goHome}
+            onWatch={(episode) =>
+              openWatch(
+                view.provider,
+                view.dramaId,
+                view.fallback?.title ?? "Drama",
+                view.fallback?.cover ?? null,
+                episode,
+              )
+            }
+            onOpenSettings={goSettings}
+            onSubscribe={goSubscribe}
+            onOpenGenre={(genre) => {
+              // The drama may belong to another provider than the one
+              // selected in the header — the genre page must filter
+              // THIS drama's provider, so switch first.
+              setProvider(view.provider);
+              try {
+                localStorage.setItem("dracin-provider", view.provider);
+              } catch {
+                // storage unavailable; provider just won't persist
+              }
+              setView({ name: "genre", genre });
+            }}
+          />
+        )}
+        {view.name === "watch" && (
+          <WatchView
+            provider={view.provider}
+            dramaId={view.dramaId}
+            title={view.title}
+            cover={view.cover}
+            episode={view.episode}
+            onBack={() =>
+              setView({
+                name: "detail",
+                provider: view.provider,
+                dramaId: view.dramaId,
+                fallback: {
+                  id: view.dramaId,
+                  provider: view.provider,
+                  title: view.title,
+                  cover: view.cover,
+                  rating: null,
+                  episodes: null,
+                  genre: null,
+                  language: null,
+                },
+              })
+            }
+            onChangeEpisode={(episode) =>
+              setView({ ...view, episode })
+            }
+            onSubscribe={goSubscribe}
+            onOpenSettings={goSettings}
+          />
+        )}
+      </main>
+
+      <nav
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--bg)] pb-safe"
+        aria-label="Navigasi utama"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-5">
+          {(
+            [
+              { name: "home", label: "Beranda", icon: Home },
+              { name: "browse", label: "Jelajahi", icon: LayoutGrid },
+              { name: "search", label: "Cari", icon: Search },
+              { name: "favorites", label: "Favorit", icon: Bookmark },
+              { name: "subscribe", label: "Langganan", icon: Crown },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.name;
+            return (
+              <button
+                key={tab.name}
+                type="button"
+                onClick={() => goTab(tab.name)}
+                aria-label={tab.label}
+                aria-current={active ? "page" : undefined}
+                className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-semibold ${
+                  active ? "text-[var(--accent)]" : "text-[var(--dim)]"
+                }`}
+              >
+                <Icon className="h-5 w-5" />
+                {tab.label}
+                {tab.name === "subscribe" && subscribed && (
+                  <span className="sr-only">(aktif)</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}

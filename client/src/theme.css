@@ -1,0 +1,72 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+  /* System font stack only — no webfont fetch. The page previously
+     @import-ed Plus Jakarta Sans from fonts.googleapis.com at the top
+     of the stylesheet; CSS @import is render-blocking, so on a phone
+     network where that host is slow or unreachable the browser holds
+     first paint hostage to a third-party connection and the space can
+     fail to load at all. The system stack renders immediately from the
+     device's own fonts. */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* Cinematic dark streaming theme — intentionally dark in both color schemes:
+   this is a video-watching surface, posters and the player carry the color. */
+:root {
+  color-scheme: dark;
+  --bg: #0b0b0f;
+  --surface: #15151c;
+  --surface-2: #1d1d27;
+  --text: #ededf2;
+  --dim: #9b9ba8;
+  --border: #26262f;
+  --accent: #e8352c;
+  --accent-ink: #ffffff;
+  --gold: #f2b33d;
+  --radius: 12px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+html {
+  font-family: var(--font-sans);
+}
+
+/* Phone tap targets: at least 32px tall. */
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+}
+
+/* Hide scrollbars on poster rails while keeping them scrollable. */
+.rail-scroll {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.rail-scroll::-webkit-scrollbar {
+  display: none;
+}
