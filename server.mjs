@@ -33,6 +33,7 @@
 
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
+import { chmodSync } from "node:fs";
 import {
   mkdir,
   readFile,
@@ -49,6 +50,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = path.join(ROOT, "client", "dist");
 const SERVER_DIST = path.join(ROOT, "server", "dist");
+try { chmodSync(path.join(ROOT, "vendor", "ffmpeg", "ffmpeg"), 0o755); chmodSync(path.join(ROOT, "vendor", "ffmpeg", "ffprobe"), 0o755); } catch {}
 const DRIZZLE_DIR = path.join(ROOT, "drizzle");
 
 // ---------------------------------------------------------------------------
