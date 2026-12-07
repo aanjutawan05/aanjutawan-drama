@@ -231,8 +231,10 @@ async function getApiKey(ctx: Ctx): Promise<string | null> {
   return value ? value : null;
 }
 
+// Customer-facing copy: the API key is managed only on the admin page
+// (#admin, token-protected), so this message never mentions settings.
 const NOT_CONNECTED_MESSAGE =
-  "API DramaBuzz belum terhubung. Tambahkan kunci DramaBuzz di menu Pengaturan.";
+  "Katalog drama belum tersedia saat ini. Coba lagi sebentar lagi.";
 
 type ApiResult =
   | { ok: true; data: unknown }
@@ -352,8 +354,7 @@ async function fetchDirectory(
     return {
       ok: false,
       kind: "api_error",
-      message:
-        "DramaBuzz menolak kunci ini. Periksa kembali kunci di Pengaturan.",
+      message: "Katalog drama belum tersedia saat ini. Coba lagi sebentar lagi.",
     };
   }
   const platforms = Array.isArray(rec.platforms) ? rec.platforms : [];
@@ -5525,13 +5526,14 @@ async function fetchBrowsePageLive(
 export const Actions = {
   getApiSettings: defineAction({
     description:
-      "Reports whether a DramaBuzz key is connected (masked preview only) for the settings screen.",
-    request: z.object({}),
+      "ADMIN ONLY: reports whether a DramaBuzz key is connected (masked preview only) for the API settings section of the admin page. Requires the admin token.",
+    request: z.object({ adminToken: z.string().min(1).max(200) }),
     response: z.object({
       connected: z.boolean(),
       keyPreview: z.string().nullable(),
     }),
-    async handler(ctx) {
+    async handler(ctx, args) {
+      await requireAdmin(ctx, args.adminToken);
       const key = await getApiKey(ctx);
       return {
         connected: key != null,
@@ -5542,10 +5544,14 @@ export const Actions = {
 
   saveApiKey: defineAction({
     description:
-      "Stores the owner's DramaBuzz key server-side so catalog actions can call the provider APIs.",
-    request: z.object({ apiKey: z.string().trim().min(8).max(300) }),
+      "ADMIN ONLY: stores the owner's DramaBuzz key server-side so catalog actions can call the provider APIs. Requires the admin token.",
+    request: z.object({
+      apiKey: z.string().trim().min(8).max(300),
+      adminToken: z.string().min(1).max(200),
+    }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args): Promise<{ ok: true }> {
+      await requireAdmin(ctx, args.adminToken);
       const db = ctx.db<typeof schema>();
       await db
         .insert(schema.settings)
@@ -5563,10 +5569,12 @@ export const Actions = {
   }),
 
   removeApiKey: defineAction({
-    description: "Removes the stored DramaBuzz key, disconnecting the catalog.",
-    request: z.object({}),
+    description:
+      "ADMIN ONLY: removes the stored DramaBuzz key, disconnecting the catalog. Requires the admin token.",
+    request: z.object({ adminToken: z.string().min(1).max(200) }),
     response: z.object({ ok: z.literal(true) }),
-    async handler(ctx): Promise<{ ok: true }> {
+    async handler(ctx, args): Promise<{ ok: true }> {
+      await requireAdmin(ctx, args.adminToken);
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.settings)
@@ -5579,15 +5587,16 @@ export const Actions = {
 
   testApiConnection: defineAction({
     description:
-      "Calls the DramaBuzz status endpoint with the stored key and reports how many platforms are active.",
-    request: z.object({}),
+      "ADMIN ONLY: calls the DramaBuzz status endpoint with the stored key and reports how many platforms are active. Requires the admin token.",
+    request: z.object({ adminToken: z.string().min(1).max(200) }),
     response: z.object({
       status: catalogStatus,
       message: z.string().nullable(),
       onlineCount: z.number().nullable(),
       totalProviders: z.number().nullable(),
     }),
-    async handler(ctx) {
+    async handler(ctx, args) {
+      await requireAdmin(ctx, args.adminToken);
       // Fresh read on purpose: the test must report whether the stored key
       // works right now, not serve the cached/stale directory.
       const dir = await fetchDirectory(ctx, { fresh: true });

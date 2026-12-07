@@ -40,7 +40,6 @@ PlugZap,
 QrCode,
 RefreshCw,
 Search,
-Settings as SettingsIcon,
 ShieldCheck,
 Star,
 Trash2,
@@ -119,7 +118,6 @@ type View =
   | { name: "subscribe" }
   | { name: "login" }
   | { name: "admin" }
-  | { name: "settings" }
   | { name: "genre"; genre: string }
   | {
       name: "detail";
@@ -737,15 +735,16 @@ function PosterGrid({
   );
 }
 
+// Customer-facing catalog failure notice. API settings live only on the
+// admin page (#admin), so this never offers a connect/settings action —
+// just an honest message and a retry.
 function CatalogNotice({
   status,
   message,
-  onOpenSettings,
   onRetry,
 }: {
   status: "not_connected" | "api_error";
   message: string | null;
-  onOpenSettings: () => void;
   onRetry: () => void;
 }) {
   return (
@@ -757,37 +756,20 @@ function CatalogNotice({
       )}
       <h2 className="mt-4 text-xl font-bold text-[var(--text)]">
         {status === "not_connected"
-          ? "API DramaBuzz belum terhubung"
+          ? "Katalog belum tersedia"
           : "DramaBuzz tidak merespons"}
       </h2>
       <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
         {message ??
           (status === "not_connected"
-            ? "Katalog drama diambil langsung dari DramaBuzz, jadi kuncinya diperlukan supaya drama bisa tampil dan diputar."
-            : "Provider sedang lambat atau tidak merespons. Kunci API kamu tetap terhubung — coba muat ulang sebentar lagi.")}
+            ? "Katalog drama belum tersedia saat ini. Coba lagi sebentar lagi."
+            : "Provider sedang lambat atau tidak merespons. Coba muat ulang sebentar lagi.")}
       </p>
       <div className="mt-6 flex flex-col gap-2">
-        {/* The connect button only belongs on the not_connected state: a
-            timeout (api_error) does NOT mean the stored key is gone, so it
-            must never be offered there. */}
-        {status === "not_connected" && (
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
-          >
-            <KeyRound className="h-4 w-4" />
-            Hubungkan API Key
-          </button>
-        )}
         <button
           type="button"
           onClick={onRetry}
-          className={
-            status === "not_connected"
-              ? "inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--border)] px-5 font-semibold text-[var(--text)]"
-              : "inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
-          }
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
         >
           <RefreshCw className="h-4 w-4" />
           Coba Lagi
@@ -857,7 +839,6 @@ function HomeView({
   subscribed,
   onOpen,
   onWatch,
-  onOpenSettings,
   onOpenGenre,
   onSubscribe,
   onBrowse,
@@ -866,7 +847,6 @@ function HomeView({
   subscribed: boolean;
   onOpen: (item: DramaItem) => void;
   onWatch: (provider: string, dramaId: string, title: string, cover: string | null, episode: number) => void;
-  onOpenSettings: () => void;
   onOpenGenre: (genre: string) => void;
   onSubscribe: () => void;
   onBrowse: () => void;
@@ -1011,7 +991,6 @@ function HomeView({
       <CatalogNotice
         status={status}
         message={message}
-        onOpenSettings={onOpenSettings}
         onRetry={retry}
       />
     );
@@ -1195,7 +1174,6 @@ function BrowseView({
   knownTotal,
   knownTotalApprox,
   onOpen,
-  onOpenSettings,
 }: {
   provider: string;
   // Verified catalog total from the provider directory (getProviders).
@@ -1204,7 +1182,6 @@ function BrowseView({
   knownTotal: number | null;
   knownTotalApprox: boolean;
   onOpen: (item: DramaItem) => void;
-  onOpenSettings: () => void;
 }) {
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<DramaItem[]>([]);
@@ -1302,7 +1279,6 @@ function BrowseView({
         <CatalogNotice
           status={browse.data.status}
           message={browse.data.message}
-          onOpenSettings={onOpenSettings}
           onRetry={retry}
         />
       )}
@@ -1362,12 +1338,10 @@ function BrowseView({
 function SearchView({
   provider,
   onOpen,
-  onOpenSettings,
   onOpenGenre,
 }: {
   provider: string;
   onOpen: (item: DramaItem) => void;
-  onOpenSettings: () => void;
   onOpenGenre: (genre: string) => void;
 }) {
   const [keyword, setKeyword] = useState("");
@@ -1498,7 +1472,6 @@ function SearchView({
         <CatalogNotice
           status={results.data.status}
           message={results.data.message}
-          onOpenSettings={onOpenSettings}
           onRetry={retry}
         />
       )}
@@ -1580,13 +1553,11 @@ function GenreView({
   provider,
   genre,
   onOpen,
-  onOpenSettings,
   onBack,
 }: {
   provider: string;
   genre: string;
   onOpen: (item: DramaItem) => void;
-  onOpenSettings: () => void;
   onBack: () => void;
 }) {
   const [page, setPage] = useState(1);
@@ -1649,7 +1620,6 @@ function GenreView({
         <CatalogNotice
           status={browse.data.status}
           message={browse.data.message}
-          onOpenSettings={onOpenSettings}
           onRetry={retry}
         />
       )}
@@ -1696,7 +1666,6 @@ function DetailView({
   memberToken,
   onBack,
   onWatch,
-  onOpenSettings,
   onSubscribe,
   onOpenGenre,
 }: {
@@ -1706,7 +1675,6 @@ function DetailView({
   memberToken: string | null;
   onBack: () => void;
   onWatch: (episode: number) => void;
-  onOpenSettings: () => void;
   onSubscribe: () => void;
   onOpenGenre: (genre: string) => void;
 }) {
@@ -1878,7 +1846,6 @@ function DetailView({
           <CatalogNotice
             status={detail.data.status}
             message={detail.data.message}
-            onOpenSettings={onOpenSettings}
             onRetry={() => detail.refetch()}
           />
         )}
@@ -1970,7 +1937,6 @@ function DetailView({
           <CatalogNotice
             status={eps.status}
             message={eps.message}
-            onOpenSettings={onOpenSettings}
             onRetry={() => episodes.refetch()}
           />
         )}
@@ -2982,7 +2948,6 @@ function WatchView({
   onBack,
   onChangeEpisode,
   onSubscribe,
-  onOpenSettings,
 }: {
   provider: string;
   dramaId: string;
@@ -2993,7 +2958,6 @@ function WatchView({
   onBack: () => void;
   onChangeEpisode: (episode: number) => void;
   onSubscribe: () => void;
-  onOpenSettings: () => void;
 }) {
   const play = useQuery({
     queryKey: ["play", provider, dramaId, episode, memberToken ?? ""],
@@ -3183,7 +3147,6 @@ function WatchView({
         <CatalogNotice
           status={play.data.status}
           message={play.data.message}
-          onOpenSettings={onOpenSettings}
           onRetry={() => play.refetch()}
         />
       )}
@@ -3706,7 +3669,10 @@ function LoginView({
 }
 
 // ---------------------------------------------------------------------------
-// Admin: subscription approvals (token-protected)
+// Admin page (#admin only — no button anywhere in the customer UI leads
+// here; the owner opens it by direct address). Token-protected: after
+// entering the admin token it shows subscription approvals AND the API
+// settings, which used to sit behind a gear icon in the customer header.
 // ---------------------------------------------------------------------------
 
 type AdminSubscription = ApiResponse<
@@ -3714,7 +3680,13 @@ type AdminSubscription = ApiResponse<
   "listSubscriptionsAdmin"
 >["subscriptions"][number];
 
-function AdminView() {
+function AdminView({
+  onChanged,
+  onExit,
+}: {
+  onChanged: () => void;
+  onExit: () => void;
+}) {
   const queryClient = useQueryClient();
   const access = useQuery({
     queryKey: ["adminAccess"],
@@ -3804,11 +3776,20 @@ function AdminView() {
 
   return (
     <div className="mx-auto max-w-md px-4 pb-6 pt-5">
-      <h1 className="flex items-center gap-2 text-2xl font-extrabold text-[var(--text)]">
-        <ShieldCheck className="h-6 w-6 text-[var(--accent)]" /> Admin Langganan
-      </h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="flex items-center gap-2 text-2xl font-extrabold text-[var(--text)]">
+          <ShieldCheck className="h-6 w-6 text-[var(--accent)]" /> Halaman Admin
+        </h1>
+        <button
+          type="button"
+          onClick={onExit}
+          className="flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-[var(--border)] px-3 text-xs font-bold text-[var(--text)]"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" /> Beranda
+        </button>
+      </div>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
-        Setujui pesanan pelanggan yang sudah membayar dan mengonfirmasi lewat WhatsApp. Persetujuan
+        Khusus admin: setujui pesanan langganan pelanggan dan atur kunci API DramaBuzz. Persetujuan
         mengaktifkan langganan 30 hari untuk nomor tersebut.
       </p>
 
@@ -3923,6 +3904,7 @@ function AdminView() {
               )}
             </>
           )}
+          <ApiSettingsSection adminToken={adminToken} onChanged={onChanged} />
         </div>
       )}
     </div>
@@ -3930,19 +3912,20 @@ function AdminView() {
 }
 
 // ---------------------------------------------------------------------------
-// Settings (DramaBuzz key)
+// API settings (DramaBuzz key) — admin page only, behind the admin token.
+// The server actions enforce the same token, so this is not just hidden UI.
 // ---------------------------------------------------------------------------
 
-function SettingsView({
+function ApiSettingsSection({
+  adminToken,
   onChanged,
-  onOpenAdmin,
 }: {
+  adminToken: string;
   onChanged: () => void;
-  onOpenAdmin: () => void;
 }) {
   const settings = useQuery({
-    queryKey: ["apiSettings"],
-    queryFn: () => api.getApiSettings({}),
+    queryKey: ["apiSettings", adminToken],
+    queryFn: () => api.getApiSettings({ adminToken }),
   });
   const [apiKey, setApiKey] = useState("");
   const [keyError, setKeyError] = useState<string | null>(null);
@@ -3950,7 +3933,7 @@ function SettingsView({
   const [testResult, setTestResult] = useState<string | null>(null);
 
   const save = useMutation({
-    mutationFn: async () => api.saveApiKey({ apiKey: apiKey.trim() }),
+    mutationFn: async () => api.saveApiKey({ apiKey: apiKey.trim(), adminToken }),
     onSuccess: () => {
       setApiKey("");
       setSaveError(null);
@@ -3960,7 +3943,7 @@ function SettingsView({
     onError: () => setSaveError("Gagal menyimpan API key. Coba lagi."),
   });
   const remove = useMutation({
-    mutationFn: async () => api.removeApiKey({}),
+    mutationFn: async () => api.removeApiKey({ adminToken }),
     onSuccess: () => {
       setTestResult(null);
       onChanged();
@@ -3968,7 +3951,7 @@ function SettingsView({
     onError: () => setSaveError("Gagal menghapus API key. Coba lagi."),
   });
   const test = useMutation({
-    mutationFn: async () => api.testApiConnection({}),
+    mutationFn: async () => api.testApiConnection({ adminToken }),
     onSuccess: (data) => {
       if (data.status === "ok") {
         setTestResult(
@@ -3984,13 +3967,13 @@ function SettingsView({
   });
 
   return (
-    <div className="mx-auto max-w-md px-4 pb-6 pt-5">
-      <h1 className="text-2xl font-extrabold text-[var(--text)]">Pengaturan</h1>
+    <>
+      <h2 className="mt-8 flex items-center gap-2 text-xl font-extrabold text-[var(--text)]">
+        <KeyRound className="h-5 w-5 text-[var(--accent)]" /> Pengaturan API
+      </h2>
 
-      <section className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5">
-        <h2 className="flex items-center gap-2 font-bold text-[var(--text)]">
-          <KeyRound className="h-5 w-5 text-[var(--accent)]" /> Kunci API DramaBuzz
-        </h2>
+      <section className="mt-3 rounded-[var(--radius)] bg-[var(--surface)] p-5">
+        <h3 className="font-bold text-[var(--text)]">Kunci API DramaBuzz</h3>
         {settings.data?.connected ? (
           <p className="mt-2 text-sm text-[var(--dim)]">
             Status: <span className="font-semibold text-[var(--text)]">terhubung</span> · Key{" "}
@@ -4073,25 +4056,8 @@ function SettingsView({
         {testResult && <p className="mt-3 text-sm text-[var(--dim)]">{testResult}</p>}
       </section>
 
-      <section className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5">
-        <h2 className="flex items-center gap-2 font-bold text-[var(--text)]">
-          <ShieldCheck className="h-5 w-5 text-[var(--gold)]" /> Admin Langganan
-        </h2>
-        <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
-          Khusus admin: lihat pesanan langganan yang menunggu dan setujui pembayaran yang sudah
-          dikonfirmasi pelanggan lewat WhatsApp.
-        </p>
-        <button
-          type="button"
-          onClick={onOpenAdmin}
-          className="mt-3 min-h-11 w-full rounded-full border border-[var(--border)] font-bold text-[var(--text)]"
-        >
-          Buka Halaman Admin
-        </button>
-      </section>
-
       <section className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5 text-sm leading-relaxed text-[var(--dim)]">
-        <h2 className="font-bold text-[var(--text)]">Tentang sumber data</h2>
+        <h3 className="font-bold text-[var(--text)]">Tentang sumber data</h3>
         <p className="mt-2">
           Semua drama, episode, dan URL streaming berasal dari{" "}
           <a
@@ -4109,7 +4075,7 @@ function SettingsView({
           URL streaming langsung dari API.
         </p>
       </section>
-    </div>
+    </>
   );
 }
 
@@ -4127,7 +4093,22 @@ export function App() {
       return "dramabox";
     }
   });
-  const [view, setView] = useState<View>({ name: "home" });
+  // The admin page is reachable only by direct address (#admin) — there is
+  // deliberately no admin/settings button anywhere in the customer UI.
+  const [view, setView] = useState<View>(() =>
+    window.location.hash === "#admin" ? { name: "admin" } : { name: "home" },
+  );
+  useEffect(() => {
+    const onHashChange = () => {
+      if (window.location.hash === "#admin") {
+        setView({ name: "admin" });
+      } else {
+        setView((v) => (v.name === "admin" ? { name: "home" } : v));
+      }
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   // The provider picker is driven by the live DramaBuzz directory: every
   // platform DramaBuzz lists is shown, maintenance ones included.
@@ -4258,7 +4239,11 @@ export function App() {
     episode: number,
   ) => setView({ name: "watch", provider: p, dramaId, title, cover, episode });
 
-  const goHome = () => setView({ name: "home" });
+  const goHome = () => {
+    // Leaving the admin page also drops #admin from the address.
+    if (window.location.hash === "#admin") window.location.hash = "";
+    setView({ name: "home" });
+  };
   const goTab = (name: "home" | "browse" | "search" | "favorites" | "subscribe") => {
     if (name === "home") setView({ name: "home" });
     else if (name === "browse") setView({ name: "browse" });
@@ -4267,9 +4252,7 @@ export function App() {
     else setView({ name: "subscribe" });
   };
   const goSubscribe = () => setView({ name: "subscribe" });
-  const goSettings = () => setView({ name: "settings" });
   const goLogin = () => setView({ name: "login" });
-  const goAdmin = () => setView({ name: "admin" });
 
   const navTab = (v: View["name"]): View["name"] =>
     v === "detail" || v === "watch" || v === "genre" ? "home" : v;
@@ -4290,6 +4273,11 @@ export function App() {
               aanjutawan <span className="text-[var(--accent)]">drama</span>
             </span>
           </button>
+          {/* Customer header controls (provider, search, member login).
+              Hidden on the admin page; there is no settings/admin button
+              here at all — admin is #admin by direct address only. */}
+          {view.name !== "admin" && (
+            <>
           <label className="sr-only" htmlFor="provider-select">
             Provider drama
           </label>
@@ -4297,7 +4285,7 @@ export function App() {
             id="provider-select"
             value={provider}
             onChange={(e) => changeProvider(e.target.value)}
-            className="ml-auto min-h-10 max-w-[170px] rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--text)]"
+            className="ml-auto min-h-10 w-full min-w-0 max-w-[132px] rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--text)] sm:max-w-[170px]"
           >
             {PROVIDER_GROUPS.map((group) => {
               const members = providerList.filter(
@@ -4317,14 +4305,9 @@ export function App() {
               );
             })}
           </select>
-          <button
-            type="button"
-            onClick={() => setView({ name: "search" })}
-            aria-label="Cari drama"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--text)]"
-          >
-            <Search className="h-5 w-5" />
-          </button>
+          {/* No search icon here: the bottom nav already has Cari, and at
+              phone width the extra icon pushed the member-login button
+              off-screen. */}
           <button
             type="button"
             onClick={goLogin}
@@ -4343,16 +4326,12 @@ export function App() {
               <LogIn className="h-5 w-5" />
             )}
           </button>
-          <button
-            type="button"
-            onClick={goSettings}
-            aria-label="Pengaturan API"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--text)]"
-          >
-            <SettingsIcon className="h-5 w-5" />
-          </button>
+            </>
+          )}
         </div>
-        {subscription.data?.state === "pending" && view.name !== "subscribe" && (
+        {subscription.data?.state === "pending" &&
+          view.name !== "subscribe" &&
+          view.name !== "admin" && (
           <button
             type="button"
             onClick={goSubscribe}
@@ -4370,7 +4349,6 @@ export function App() {
             subscribed={subscribed}
             onOpen={openDetail}
             onWatch={openWatch}
-            onOpenSettings={goSettings}
             onOpenGenre={(genre) => setView({ name: "genre", genre })}
             onSubscribe={goSubscribe}
             onBrowse={() => setView({ name: "browse" })}
@@ -4383,14 +4361,12 @@ export function App() {
             knownTotal={currentProviderEntry?.totalCount ?? null}
             knownTotalApprox={currentProviderEntry?.totalApprox ?? false}
             onOpen={openDetail}
-            onOpenSettings={goSettings}
           />
         )}
         {view.name === "search" && (
           <SearchView
             provider={provider}
             onOpen={openDetail}
-            onOpenSettings={goSettings}
             onOpenGenre={(genre) => setView({ name: "genre", genre })}
           />
         )}
@@ -4400,7 +4376,6 @@ export function App() {
             provider={provider}
             genre={view.genre}
             onOpen={openDetail}
-            onOpenSettings={goSettings}
             onBack={goHome}
           />
         )}
@@ -4420,9 +4395,8 @@ export function App() {
             onLogout={handleLogout}
           />
         )}
-        {view.name === "admin" && <AdminView />}
-        {view.name === "settings" && (
-          <SettingsView onChanged={refreshAll} onOpenAdmin={goAdmin} />
+        {view.name === "admin" && (
+          <AdminView onChanged={refreshAll} onExit={goHome} />
         )}
         {view.name === "detail" && (
           <DetailView
@@ -4440,7 +4414,6 @@ export function App() {
                 episode,
               )
             }
-            onOpenSettings={goSettings}
             onSubscribe={goSubscribe}
             onOpenGenre={(genre) => {
               // The drama may belong to another provider than the one
@@ -4485,11 +4458,11 @@ export function App() {
               setView({ ...view, episode })
             }
             onSubscribe={goSubscribe}
-            onOpenSettings={goSettings}
           />
         )}
       </main>
 
+      {view.name !== "admin" && (
       <nav
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--bg)] pb-safe"
         aria-label="Navigasi utama"
@@ -4527,6 +4500,7 @@ export function App() {
           })}
         </div>
       </nav>
+      )}
     </div>
   );
 }

@@ -6373,7 +6373,7 @@ async function getApiKey(ctx) {
   const value = rows[0]?.value.replace(/\s+/g, "");
   return value ? value : null;
 }
-var NOT_CONNECTED_MESSAGE = "API DramaBuzz belum terhubung. Tambahkan kunci DramaBuzz di menu Pengaturan.";
+var NOT_CONNECTED_MESSAGE = "Katalog drama belum tersedia saat ini. Coba lagi sebentar lagi.";
 function asRecord(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 }
@@ -6450,7 +6450,7 @@ async function fetchDirectory(ctx, opts = {}) {
     return {
       ok: false,
       kind: "api_error",
-      message: "DramaBuzz menolak kunci ini. Periksa kembali kunci di Pengaturan."
+      message: "Katalog drama belum tersedia saat ini. Coba lagi sebentar lagi."
     };
   }
   const platforms = Array.isArray(rec.platforms) ? rec.platforms : [];
@@ -9726,13 +9726,14 @@ async function fetchBrowsePageLive(ctx, provider, page) {
 }
 var Actions = {
   getApiSettings: defineAction({
-    description: "Reports whether a DramaBuzz key is connected (masked preview only) for the settings screen.",
-    request: object({}),
+    description: "ADMIN ONLY: reports whether a DramaBuzz key is connected (masked preview only) for the API settings section of the admin page. Requires the admin token.",
+    request: object({ adminToken: string2().min(1).max(200) }),
     response: object({
       connected: boolean2(),
       keyPreview: string2().nullable()
     }),
-    async handler(ctx) {
+    async handler(ctx, args) {
+      await requireAdmin(ctx, args.adminToken);
       const key = await getApiKey(ctx);
       return {
         connected: key != null,
@@ -9741,10 +9742,14 @@ var Actions = {
     }
   }),
   saveApiKey: defineAction({
-    description: "Stores the owner's DramaBuzz key server-side so catalog actions can call the provider APIs.",
-    request: object({ apiKey: string2().trim().min(8).max(300) }),
+    description: "ADMIN ONLY: stores the owner's DramaBuzz key server-side so catalog actions can call the provider APIs. Requires the admin token.",
+    request: object({
+      apiKey: string2().trim().min(8).max(300),
+      adminToken: string2().min(1).max(200)
+    }),
     response: object({ ok: literal(true) }),
     async handler(ctx, args) {
+      await requireAdmin(ctx, args.adminToken);
       const db = ctx.db();
       await db.insert(settings).values({ key: "dracin_api_key", value: args.apiKey }).onConflictDoUpdate({
         target: settings.key,
@@ -9756,10 +9761,11 @@ var Actions = {
     }
   }),
   removeApiKey: defineAction({
-    description: "Removes the stored DramaBuzz key, disconnecting the catalog.",
-    request: object({}),
+    description: "ADMIN ONLY: removes the stored DramaBuzz key, disconnecting the catalog. Requires the admin token.",
+    request: object({ adminToken: string2().min(1).max(200) }),
     response: object({ ok: literal(true) }),
-    async handler(ctx) {
+    async handler(ctx, args) {
+      await requireAdmin(ctx, args.adminToken);
       const db = ctx.db();
       await db.delete(settings).where(eq(settings.key, "dracin_api_key"));
       await clearCatalogCache(ctx);
@@ -9768,15 +9774,16 @@ var Actions = {
     }
   }),
   testApiConnection: defineAction({
-    description: "Calls the DramaBuzz status endpoint with the stored key and reports how many platforms are active.",
-    request: object({}),
+    description: "ADMIN ONLY: calls the DramaBuzz status endpoint with the stored key and reports how many platforms are active. Requires the admin token.",
+    request: object({ adminToken: string2().min(1).max(200) }),
     response: object({
       status: catalogStatus,
       message: string2().nullable(),
       onlineCount: number2().nullable(),
       totalProviders: number2().nullable()
     }),
-    async handler(ctx) {
+    async handler(ctx, args) {
+      await requireAdmin(ctx, args.adminToken);
       const dir = await fetchDirectory(ctx, { fresh: true });
       if (!dir.ok) {
         return {
