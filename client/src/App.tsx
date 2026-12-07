@@ -3867,6 +3867,31 @@ function AdminView({
       setFormError(e instanceof Error ? e.message : "Gagal menyetujui pesanan. Coba lagi."),
   });
 
+  // Reject/delete: two-step inline confirmation per row (no window
+  // confirm in the sandboxed page), so a stray tap never deletes an
+  // order — and deleting an active order warns that access is revoked.
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const removeOrder = useMutation({
+    mutationFn: async (order: { id: number; name: string }) => {
+      await api.deleteSubscriptionAdmin({
+        id: order.id,
+        adminToken: adminToken ?? "",
+      });
+      return order;
+    },
+    onSuccess: (order) => {
+      setConfirmDeleteId(null);
+      setFormError(null);
+      setNotice(`Pesanan ${order.name} sudah dihapus.`);
+      void queryClient.invalidateQueries({ queryKey: ["adminSubscriptions"] });
+      void queryClient.invalidateQueries({ queryKey: ["subscription"] });
+      void queryClient.invalidateQueries({ queryKey: ["memberSession"] });
+    },
+    onError: (e) =>
+      setFormError(e instanceof Error ? e.message : "Gagal menghapus pesanan. Coba lagi."),
+  });
+
   const subs = list.data?.subscriptions ?? [];
   const pending = subs.filter((s) => s.state === "pending");
   const active = subs.filter((s) => s.state === "active");
@@ -3902,15 +3927,70 @@ function AdminView({
           </div>
         )}
       </dl>
-      {showApprove && (
-        <button
-          type="button"
-          disabled={approve.isPending}
-          onClick={() => approve.mutate(s.id)}
-          className="mt-3 min-h-11 btn-primary w-full rounded-xl bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
-        >
-          {approve.isPending ? "Menyetujui…" : "Setujui — Aktifkan 30 Hari"}
-        </button>
+      {confirmDeleteId === s.id ? (
+        <div className="mt-3 rounded-xl border border-red-400/60 bg-red-500/10 p-3">
+          <p className="text-sm leading-relaxed text-[var(--text)]">
+            {s.state === "pending"
+              ? `Tolak & hapus pesanan ${s.name} (${s.whatsapp})?`
+              : s.state === "active"
+                ? `Hapus langganan aktif ${s.name} (${s.whatsapp})? Aksesnya langsung dicabut.`
+                : `Hapus pesanan ${s.name} (${s.whatsapp})?`}{" "}
+            Pesanan hilang permanen dan tidak bisa dikembalikan.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              aria-label={`Ya, hapus pesanan ${s.name} ${s.whatsapp}`}
+              disabled={removeOrder.isPending}
+              onClick={() => removeOrder.mutate({ id: s.id, name: s.name })}
+              className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 font-bold text-white disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              {removeOrder.isPending ? "Menghapus…" : "Ya, Hapus"}
+            </button>
+            <button
+              type="button"
+              aria-label={`Batal hapus pesanan ${s.name} ${s.whatsapp}`}
+              disabled={removeOrder.isPending}
+              onClick={() => setConfirmDeleteId(null)}
+              className="min-h-11 flex-1 rounded-xl border border-[var(--border)] font-bold text-[var(--text)] disabled:opacity-50"
+            >
+              Batal
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {showApprove && (
+            <button
+              type="button"
+              aria-label={`Setujui pesanan ${s.name} ${s.whatsapp}`}
+              disabled={approve.isPending || removeOrder.isPending}
+              onClick={() => approve.mutate(s.id)}
+              className="mt-3 min-h-11 btn-primary w-full rounded-xl bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+            >
+              {approve.isPending ? "Menyetujui…" : "Setujui — Aktifkan 30 Hari"}
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={
+              s.state === "pending"
+                ? `Tolak / Hapus pesanan ${s.name} ${s.whatsapp}`
+                : `Hapus pesanan ${s.name} ${s.whatsapp}`
+            }
+            disabled={approve.isPending || removeOrder.isPending}
+            onClick={() => {
+              setNotice(null);
+              setFormError(null);
+              setConfirmDeleteId(s.id);
+            }}
+            className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-red-400/60 font-bold text-red-400 disabled:opacity-50"
+          >
+            <Trash2 className="h-4 w-4" />
+            {s.state === "pending" ? "Tolak / Hapus" : "Hapus"}
+          </button>
+        </>
       )}
     </li>
   );
@@ -3930,8 +4010,8 @@ function AdminView({
         </button>
       </div>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
-        Khusus admin: setujui pesanan langganan pelanggan dan atur kunci API DramaBuzz. Persetujuan
-        mengaktifkan langganan 30 hari untuk nomor tersebut.
+        Khusus admin: setujui atau tolak/hapus pesanan langganan pelanggan dan atur kunci API
+        DramaBuzz. Persetujuan mengaktifkan langganan 30 hari untuk nomor tersebut.
       </p>
 
       {access.isPending ? (
@@ -4008,6 +4088,11 @@ function AdminView({
             </button>
           </div>
           {formError && <p className="mt-2 text-sm font-medium text-red-400">{formError}</p>}
+          {notice && (
+            <p className="mt-2 flex items-center gap-1.5 text-sm font-medium text-emerald-400">
+              <CheckCircle2 className="h-4 w-4 shrink-0" /> {notice}
+            </p>
+          )}
           {list.isPending ? (
             <p className="mt-4 text-sm text-[var(--dim)]">Memuat daftar langganan…</p>
           ) : list.isError ? (

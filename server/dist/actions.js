@@ -11413,6 +11413,32 @@ var Actions = {
       return { ok: true };
     }
   }),
+  deleteSubscriptionAdmin: defineAction({
+    description: "ADMIN ONLY: permanently deletes one subscription order by id (rejecting a pending order or removing a duplicate/expired/active record; deleting an active order revokes that member's access). Requires the admin token; customers cannot delete orders.",
+    request: object({
+      id: number2().int().min(1),
+      adminToken: string2().min(1).max(200)
+    }),
+    response: object({ ok: literal(true) }),
+    async handler(ctx, args) {
+      await requireAdmin(ctx, args.adminToken);
+      const db = ctx.db();
+      const rows = await db.select().from(subscriptions).where(eq(subscriptions.id, args.id)).limit(1);
+      const row = rows[0];
+      if (!row) {
+        throw new Error("Pesanan langganan tidak ditemukan (mungkin sudah dihapus).");
+      }
+      await db.delete(subscriptions).where(eq(subscriptions.id, row.id));
+      const normalized = normalizeWhatsapp(row.whatsapp);
+      const remaining = await db.select().from(subscriptions);
+      const stillHasOrder = remaining.some((r) => normalizeWhatsapp(r.whatsapp) === normalized);
+      if (!stillHasOrder) {
+        await db.delete(memberSessions).where(eq(memberSessions.whatsapp, normalized));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    }
+  }),
   getAdminAccess: defineAction({
     description: "Reports whether an admin token has been set yet, so the admin page can show the first-time setup form or the token entry form.",
     request: object({}),

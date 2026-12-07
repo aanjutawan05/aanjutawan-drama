@@ -7652,6 +7652,49 @@ export const Actions = {
     },
   }),
 
+  deleteSubscriptionAdmin: defineAction({
+    description:
+      "ADMIN ONLY: permanently deletes one subscription order by id (rejecting a pending order or removing a duplicate/expired/active record; deleting an active order revokes that member's access). Requires the admin token; customers cannot delete orders.",
+    request: z.object({
+      id: z.number().int().min(1),
+      adminToken: z.string().min(1).max(200),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      await requireAdmin(ctx, args.adminToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.subscriptions)
+        .where(eq(schema.subscriptions.id, args.id))
+        .limit(1);
+      const row = rows[0];
+      if (!row) {
+        throw new Error(
+          "Pesanan langganan tidak ditemukan (mungkin sudah dihapus).",
+        );
+      }
+      await db
+        .delete(schema.subscriptions)
+        .where(eq(schema.subscriptions.id, row.id));
+      // If that was the member's only order, end their login sessions too
+      // so a deleted/rejected customer is not left "logged in" with no
+      // subscription behind the session.
+      const normalized = normalizeWhatsapp(row.whatsapp);
+      const remaining = await db.select().from(schema.subscriptions);
+      const stillHasOrder = remaining.some(
+        (r) => normalizeWhatsapp(r.whatsapp) === normalized,
+      );
+      if (!stillHasOrder) {
+        await db
+          .delete(schema.memberSessions)
+          .where(eq(schema.memberSessions.whatsapp, normalized));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
   getAdminAccess: defineAction({
     description:
       "Reports whether an admin token has been set yet, so the admin page can show the first-time setup form or the token entry form.",
