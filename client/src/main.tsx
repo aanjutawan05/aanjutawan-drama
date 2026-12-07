@@ -3,6 +3,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+// Plus Jakarta Sans (variable, weights 200–800), bundled from this site's
+// own origin — no third-party font fetch at runtime.
+import "@fontsource-variable/plus-jakarta-sans";
 import "./theme.css";
 
 const rootEl = document.querySelector<HTMLElement>("[data-generated-space-root]");

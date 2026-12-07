@@ -20,30 +20,36 @@
   --text-4xl--line-height: 40px;
   --text-5xl: 48px;
   --text-5xl--line-height: 52px;
-  /* System font stack only — no webfont fetch. The page previously
-     @import-ed Plus Jakarta Sans from fonts.googleapis.com at the top
-     of the stylesheet; CSS @import is render-blocking, so on a phone
-     network where that host is slow or unreachable the browser holds
-     first paint hostage to a third-party connection and the space can
-     fail to load at all. The system stack renders immediately from the
-     device's own fonts. */
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Plus Jakarta Sans, bundled locally via @fontsource-variable (imported
+     in main.tsx) so it loads from this site's own origin with
+     font-display: swap — never a render-blocking third-party @import
+     (that is what once stalled first paint on the phone). The system
+     stack stays as the fallback while the font file arrives. */
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui,
+    -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
-/* Cinematic dark streaming theme — intentionally dark in both color schemes:
-   this is a video-watching surface, posters and the player carry the color. */
+/* Premium streaming theme after the owner's reference design: deep
+   navy-black canvas, slightly lifted indigo panels, violet primary.
+   Intentionally dark in both color schemes — posters and the player
+   carry the color. */
 :root {
   color-scheme: dark;
-  --bg: #0b0b0f;
-  --surface: #15151c;
-  --surface-2: #1d1d27;
-  --text: #ededf2;
-  --dim: #9b9ba8;
-  --border: #26262f;
-  --accent: #e8352c;
+  --bg: #070714;
+  --bg-2: #0a0a1c;
+  --surface: #101024;
+  --surface-2: #171733;
+  --surface-3: #1e1e40;
+  --text: #f4f4fa;
+  --dim: #a3a3c2;
+  --faint: #6f6f92;
+  --border: #232344;
+  --accent: #7c4dff;
+  --accent-strong: #6a35f5;
+  --accent-soft: #a78bfa;
   --accent-ink: #ffffff;
-  --gold: #f2b33d;
-  --radius: 12px;
+  --gold: #f5b942;
+  --radius: 14px;
   --space-surface: var(--surface);
   --space-surface-alt: var(--surface-2);
   --space-muted: var(--dim);
@@ -53,6 +59,30 @@
 
 html {
   font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  background: var(--bg);
+}
+
+/* Display type: tight tracking like the reference's headings. */
+h1,
+h2,
+h3 {
+  letter-spacing: -0.02em;
+}
+
+::selection {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Visible keyboard focus in the brand violet. */
+:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 2px;
 }
 
 /* Phone tap targets: at least 32px tall. */
@@ -69,4 +99,45 @@ html {
 }
 .rail-scroll::-webkit-scrollbar {
   display: none;
+}
+
+/* Primary action: violet gradient with a soft lift, as in the
+   reference's Play Now / active-nav treatment. */
+.btn-primary {
+  background-image: linear-gradient(135deg, #8b5cf6 0%, #6a35f5 100%);
+  box-shadow: 0 8px 24px -8px rgb(124 77 255 / 0.65);
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+.btn-primary:hover {
+  filter: brightness(1.1);
+}
+.btn-primary:active {
+  transform: scale(0.98);
+}
+.btn-primary:disabled {
+  box-shadow: none;
+}
+
+/* Poster card hover: gentle zoom + violet ring (desktop pointers). */
+.poster-card img {
+  transition: transform 0.3s ease;
+}
+@media (hover: hover) {
+  .poster-card:hover img {
+    transform: scale(1.05);
+  }
+  .poster-card:hover .poster-frame {
+    box-shadow: 0 0 0 2px var(--accent), 0 16px 32px -16px rgb(0 0 0 / 0.8);
+  }
+}
+.poster-frame {
+  transition: box-shadow 0.2s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-primary,
+  .poster-card img,
+  .poster-frame {
+    transition: none;
+  }
 }

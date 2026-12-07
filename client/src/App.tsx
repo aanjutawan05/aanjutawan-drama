@@ -247,7 +247,7 @@ function CopyNumberButton({ number, label }: { number: string; label: string }) 
       className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-bold text-[var(--text)]"
     >
       {copied ? (
-        <Check className="h-3.5 w-3.5 text-[var(--accent)]" />
+        <Check className="h-3.5 w-3.5 text-emerald-400" />
       ) : (
         <Copy className="h-3.5 w-3.5" />
       )}
@@ -283,7 +283,7 @@ function PaymentMethods() {
   return (
     <section
       aria-label="Metode pembayaran"
-      className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5"
+      className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
     >
       <h2 className="flex items-center gap-2 font-bold text-[var(--text)]">
         <Wallet className="h-5 w-5 text-[var(--gold)]" /> Pembayaran Bisa Melalui
@@ -685,7 +685,7 @@ function RatingBadge({ rating }: { rating: number | null }) {
 function PosterCard({
   item,
   onOpen,
-  width = "w-28",
+  width = "w-32 sm:w-36",
 }: {
   item: DramaItem;
   onOpen: (item: DramaItem) => void;
@@ -695,20 +695,33 @@ function PosterCard({
     <button
       type="button"
       onClick={() => onOpen(item)}
-      className={`${width} shrink-0 text-left`}
+      className={`poster-card group ${width} shrink-0 text-left`}
       aria-label={`Lihat detail ${item.title}`}
     >
-      <CoverImg
-        src={item.cover}
-        title={item.title}
-        className="aspect-[2/3] w-full rounded-[var(--radius)]"
-      />
+      <span className="poster-frame relative block overflow-hidden rounded-xl border border-white/5 bg-[var(--surface)]">
+        <CoverImg
+          src={item.cover}
+          title={item.title}
+          className="aspect-[2/3] w-full"
+        />
+        {item.rating != null && (
+          <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-bold text-[var(--gold)] backdrop-blur-sm">
+            <Star className="h-3 w-3 fill-current" />
+            {item.rating.toFixed(1)}
+          </span>
+        )}
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+          <span className="btn-primary flex h-11 w-11 items-center justify-center rounded-full text-white">
+            <Play className="ml-0.5 h-5 w-5 fill-current" />
+          </span>
+        </span>
+      </span>
       <p className="mt-2 line-clamp-2 text-sm font-semibold leading-snug text-[var(--text)]">
         {item.title}
       </p>
       <p className="mt-0.5 flex items-center gap-2 text-xs text-[var(--dim)]">
-        <RatingBadge rating={item.rating} />
         {item.episodes != null && <span>{item.episodes} eps</span>}
+        {item.genre && <span className="line-clamp-1">{item.genre}</span>}
       </p>
     </button>
   );
@@ -722,7 +735,7 @@ function PosterGrid({
   onOpen: (item: DramaItem) => void;
 }) {
   return (
-    <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+    <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
       {items.map((item) => (
         <PosterCard
           key={`${item.provider}-${item.id}`}
@@ -769,7 +782,7 @@ function CatalogNotice({
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+          className="inline-flex min-h-11 items-center justify-center gap-2 btn-primary rounded-xl bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
         >
           <RefreshCw className="h-4 w-4" />
           Coba Lagi
@@ -830,6 +843,91 @@ function LoadingRow({ label }: { label: string }) {
   );
 }
 
+// Featured hero, after the owner's reference design: a wide rounded
+// banner with the cover bleeding to the right, title/meta/actions on a
+// dark gradient at the left, and dot indicators to move between the
+// top titles of the feed.
+function HeroCarousel({
+  items,
+  label,
+  onOpen,
+  onWatch,
+}: {
+  items: DramaItem[];
+  label: string;
+  onOpen: (item: DramaItem) => void;
+  onWatch: (provider: string, dramaId: string, title: string, cover: string | null, episode: number) => void;
+}) {
+  const slides = items.slice(0, 5);
+  const [index, setIndex] = useState(0);
+  const item = slides[Math.min(index, slides.length - 1)];
+  if (!item) return null;
+  return (
+    <section className="px-4 pt-4 sm:px-6" aria-label="Drama pilihan teratas">
+      <div className="relative overflow-hidden rounded-3xl border border-white/5 bg-[var(--surface)]">
+        <CoverImg
+          key={`${item.provider}-${item.id}`}
+          src={item.cover}
+          title={item.title}
+          className="h-[400px] w-full object-[center_22%] sm:h-[430px] lg:h-[460px]"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#070714]/95 via-[#070714]/55 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#070714]/85 via-transparent to-transparent" />
+        <div className="absolute inset-0 flex flex-col justify-end p-5 sm:p-8 lg:max-w-2xl lg:justify-center">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--accent-soft)]">
+            {label} · {providerName(item.provider)}
+          </p>
+          <h1 className="mt-2 line-clamp-3 max-w-xl text-3xl font-extrabold leading-[1.12] text-white sm:text-4xl lg:text-[2.75rem]">
+            {item.title}
+          </h1>
+          <p className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-white/85">
+            <RatingBadge rating={item.rating} />
+            {item.episodes != null && <span>{item.episodes} episode</span>}
+            {item.genre && <span className="line-clamp-1 max-w-[16rem]">{item.genre}</span>}
+          </p>
+          <div className="mt-5 flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() => onWatch(item.provider, item.id, item.title, item.cover, 1)}
+              className="btn-primary inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent)] px-4 font-bold text-[var(--accent-ink)] sm:px-6"
+            >
+              <Play className="h-5 w-5 fill-current" />
+              Tonton Sekarang
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpen(item)}
+              className="inline-flex min-h-11 items-center rounded-lg border border-white/20 bg-white/10 px-4 font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/20 sm:px-5"
+            >
+              Info Detail
+            </button>
+          </div>
+        </div>
+        {slides.length > 1 && (
+          <div className="absolute bottom-3 right-4 flex items-center sm:bottom-5 sm:right-6">
+            {slides.map((s, i) => (
+              <button
+                key={`${s.provider}-${s.id}`}
+                type="button"
+                onClick={() => setIndex(i)}
+                aria-label={`Tampilkan pilihan ${i + 1}: ${s.title}`}
+                aria-current={i === index ? "true" : undefined}
+                className="flex h-8 items-center px-1"
+              >
+                <span
+                  className={`block h-2 rounded-full transition-all duration-300 ${
+                    i === index ? "w-7 bg-[var(--accent)]" : "w-2 bg-white/40"
+                  }`}
+                />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Home
 // ---------------------------------------------------------------------------
@@ -884,11 +982,10 @@ function HomeView({
   if (!feedOk && hlOk) {
     // First paint from the fast list while the full feed is on its way (or
     // failed): hero + one rail now, never a blank spinner or empty error.
-    const hlHero = hlOk.items[0];
     return (
       <div className="pb-6">
         {hlOk.stale && (
-          <div className="px-4 pt-4">
+          <div className="px-4 pt-4 sm:px-6">
             <StaleBanner
               cachedAt={hlOk.cachedAt}
               onRefresh={retry}
@@ -896,54 +993,29 @@ function HomeView({
             />
           </div>
         )}
-        {hlHero && (
-          <section className="relative mt-4 first:mt-0">
-            <CoverImg
-              src={hlHero.cover}
-              title={hlHero.title}
-              className="h-[46vh] max-h-[430px] w-full"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/35 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 px-4 pb-5">
-              <p className="text-xs font-bold uppercase tracking-widest text-[var(--accent)]">
-                Pilihan Teratas · {providerName(hlHero.provider)}
-              </p>
-              <h1 className="mt-1 max-w-xl text-3xl font-extrabold leading-tight text-white">
-                {hlHero.title}
-              </h1>
-              <p className="mt-1 flex items-center gap-3 text-sm text-white/80">
-                <RatingBadge rating={hlHero.rating} />
-                {hlHero.episodes != null && <span>{hlHero.episodes} episode</span>}
-                {hlHero.genre && <span className="line-clamp-1">{hlHero.genre}</span>}
-              </p>
-              <div className="mt-4 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => onWatch(hlHero.provider, hlHero.id, hlHero.title, hlHero.cover, 1)}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-6 font-bold text-[var(--accent-ink)]"
-                >
-                  <Play className="h-5 w-5 fill-current" />
-                  Tonton
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpen(hlHero)}
-                  className="inline-flex min-h-11 items-center rounded-full border border-white/40 bg-black/40 px-5 font-semibold text-white"
-                >
-                  Detail
-                </button>
-              </div>
-            </div>
-          </section>
-        )}
-        <section className="mt-7">
-          <h2 className="px-4 text-lg font-bold text-[var(--text)]">
-            Sedang Trending
-            <span className="ml-2 text-sm font-semibold text-[var(--dim)]">
-              {hlOk.items.length} judul
-            </span>
-          </h2>
-          <div className="rail-scroll mt-3 flex gap-3 overflow-x-auto px-4">
+        <HeroCarousel
+          items={hlOk.items}
+          label="Pilihan Teratas"
+          onOpen={onOpen}
+          onWatch={onWatch}
+        />
+        <section className="mt-8">
+          <div className="flex items-baseline justify-between gap-3 px-4 sm:px-6">
+            <h2 className="text-lg font-bold text-[var(--text)] sm:text-xl">
+              Sedang Trending
+              <span className="ml-2 text-sm font-semibold text-[var(--dim)]">
+                {hlOk.items.length} judul
+              </span>
+            </h2>
+            <button
+              type="button"
+              onClick={onBrowse}
+              className="shrink-0 text-sm font-semibold text-[var(--accent-soft)] hover:text-[var(--accent)]"
+            >
+              Lihat Semua
+            </button>
+          </div>
+          <div className="rail-scroll mt-3.5 flex gap-3.5 overflow-x-auto px-4 pb-1 sm:px-6">
             {hlOk.items.slice(1).map((item) => (
               <PosterCard key={`${item.provider}-${item.id}`} item={item} onOpen={onOpen} />
             ))}
@@ -963,7 +1035,7 @@ function HomeView({
             <button
               type="button"
               onClick={retry}
-              className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+              className="mt-3 inline-flex min-h-11 items-center gap-2 btn-primary rounded-xl bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
             >
               <RefreshCw className="h-4 w-4" />
               Coba Lagi
@@ -1004,7 +1076,7 @@ function HomeView({
   return (
     <div className="pb-6">
       {feedOk.stale && (
-        <div className="px-4 pt-4">
+        <div className="px-4 pt-4 sm:px-6">
           <StaleBanner
             cachedAt={feedOk.cachedAt}
             onRefresh={retry}
@@ -1013,53 +1085,21 @@ function HomeView({
         </div>
       )}
       {hero && (
-        <section className="relative">
-          <CoverImg
-            src={hero.cover}
-            title={hero.title}
-            className="h-[46vh] max-h-[430px] w-full"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/35 to-transparent" />
-          <div className="absolute inset-x-0 bottom-0 px-4 pb-5">
-            <p className="text-xs font-bold uppercase tracking-widest text-[var(--accent)]">
-              {sections[0]?.title ?? "Pilihan Teratas"} · {providerName(hero.provider)}
-            </p>
-            <h1 className="mt-1 max-w-xl text-3xl font-extrabold leading-tight text-white">
-              {hero.title}
-            </h1>
-            <p className="mt-1 flex items-center gap-3 text-sm text-white/80">
-              <RatingBadge rating={hero.rating} />
-              {hero.episodes != null && <span>{hero.episodes} episode</span>}
-              {hero.genre && <span className="line-clamp-1">{hero.genre}</span>}
-            </p>
-            <div className="mt-4 flex gap-2">
-              <button
-                type="button"
-                onClick={() => onWatch(hero.provider, hero.id, hero.title, hero.cover, 1)}
-                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-6 font-bold text-[var(--accent-ink)]"
-              >
-                <Play className="h-5 w-5 fill-current" />
-                Tonton
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpen(hero)}
-                className="inline-flex min-h-11 items-center rounded-full border border-white/40 bg-black/40 px-5 font-semibold text-white"
-              >
-                Detail
-              </button>
-            </div>
-          </div>
-        </section>
+        <HeroCarousel
+          items={sections[0]?.items ?? []}
+          label={sections[0]?.title ?? "Pilihan Teratas"}
+          onOpen={onOpen}
+          onWatch={onWatch}
+        />
       )}
 
       {!subscribed && (
         <button
           type="button"
           onClick={onSubscribe}
-          className="mx-4 mt-5 flex w-[calc(100%-2rem)] items-center gap-3 rounded-[var(--radius)] bg-[var(--surface)] p-4 text-left"
+          className="mx-4 mt-5 flex w-[calc(100%-2rem)] items-center gap-3.5 rounded-2xl border border-[var(--accent)]/35 bg-gradient-to-r from-[#1d1245] via-[var(--surface)] to-[var(--surface)] p-4 text-left sm:mx-6 sm:w-[calc(100%-3rem)]"
         >
-          <Crown className="h-8 w-8 shrink-0 text-[var(--gold)]" />
+          <span className="btn-primary flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white"><Crown className="h-6 w-6" /></span>
           <span>
             <span className="block font-bold text-[var(--text)]">
               Langganan Rp35.000/bulan
@@ -1072,14 +1112,14 @@ function HomeView({
       )}
 
       {categories.length > 0 && (
-        <div className="mt-6 flex gap-2 overflow-x-auto px-4 rail-scroll" role="list" aria-label={`Kategori di ${providerName(provider)}`}>
+        <div className="rail-scroll mt-6 flex gap-2 overflow-x-auto px-4 sm:px-6" role="list" aria-label={`Kategori di ${providerName(provider)}`}>
           {categories.map((c) => (
             <button
               key={c.name}
               type="button"
               role="listitem"
               onClick={() => onOpenGenre(c.name)}
-              className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--text)]"
+              className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent-soft)]"
             >
               {c.name}
               {c.count != null && (
@@ -1091,32 +1131,41 @@ function HomeView({
       )}
 
       {historyItems.length > 0 && (
-        <section className="mt-7">
-          <h2 className="flex items-center gap-2 px-4 text-lg font-bold text-[var(--text)]">
-            <HistoryIcon className="h-5 w-5 text-[var(--accent)]" />
+        <section className="mt-8">
+          <h2 className="flex items-center gap-2 px-4 text-lg font-bold text-[var(--text)] sm:px-6 sm:text-xl">
+            <HistoryIcon className="h-5 w-5 text-[var(--accent-soft)]" />
             Lanjutkan Menonton
           </h2>
-          <div className="rail-scroll mt-3 flex gap-3 overflow-x-auto px-4">
+          <div className="rail-scroll mt-3.5 flex gap-3.5 overflow-x-auto px-4 pb-1 sm:px-6">
             {historyItems.map((h) => (
               <button
                 key={`${h.provider}-${h.dramaId}`}
                 type="button"
                 onClick={() => onWatch(h.provider, h.dramaId, h.title, h.cover, h.episode)}
-                className="w-36 shrink-0 text-left"
+                className="poster-card group w-60 shrink-0 text-left sm:w-72"
                 aria-label={`Lanjutkan ${h.title} episode ${h.episode}`}
               >
-                <div className="relative">
+                <span className="poster-frame relative block overflow-hidden rounded-xl border border-white/5 bg-[var(--surface)]">
                   <CoverImg
                     src={h.cover}
                     title={h.title}
-                    className="aspect-video w-full rounded-[var(--radius)]"
+                    className="aspect-video w-full object-[center_25%]"
                   />
-                  <span className="absolute bottom-1.5 right-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                  <span className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
+                  <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+                    <span className="btn-primary flex h-11 w-11 items-center justify-center rounded-full text-white">
+                      <Play className="ml-0.5 h-5 w-5 fill-current" />
+                    </span>
+                  </span>
+                  <span className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-bold text-white backdrop-blur-sm">
                     Eps {h.episode}
                   </span>
-                </div>
-                <p className="mt-1.5 line-clamp-1 text-sm font-semibold text-[var(--text)]">
+                </span>
+                <p className="mt-2 line-clamp-1 text-sm font-semibold text-[var(--text)]">
                   {h.title}
+                </p>
+                <p className="mt-0.5 text-xs font-medium text-[var(--accent-soft)]">
+                  Episode {h.episode} · {providerName(h.provider)}
                 </p>
               </button>
             ))}
@@ -1125,14 +1174,14 @@ function HomeView({
       )}
 
       {sections.length > 0 && (
-        <div className="mt-7 flex items-center justify-between gap-3 px-4">
+        <div className="mt-8 flex items-center justify-between gap-3 px-4 sm:px-6">
           <p className="text-sm text-[var(--dim)]">
             Menampilkan {totalShown} judul dari {providerName(provider)} di beranda
           </p>
           <button
             type="button"
             onClick={onBrowse}
-            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 btn-primary rounded-xl bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
           >
             <LayoutGrid className="h-4 w-4" />
             Lihat Semua Film
@@ -1141,14 +1190,24 @@ function HomeView({
       )}
 
       {sections.map((section, sIdx) => (
-        <section key={section.title} className="mt-7">
-          <h2 className="px-4 text-lg font-bold text-[var(--text)]">
-            {section.title}
-            <span className="ml-2 text-sm font-semibold text-[var(--dim)]">
-              {section.items.length} judul
-            </span>
-          </h2>
-          <div className="rail-scroll mt-3 flex gap-3 overflow-x-auto px-4">
+        <section key={section.title} className="mt-8">
+          <div className="flex items-baseline justify-between gap-3 px-4 sm:px-6">
+            <h2 className="text-lg font-bold text-[var(--text)] sm:text-xl">
+              {section.title}
+              <span className="ml-2 text-sm font-semibold text-[var(--dim)]">
+                {section.items.length} judul
+              </span>
+            </h2>
+            <button
+              type="button"
+              onClick={onBrowse}
+              className="shrink-0 text-sm font-semibold text-[var(--accent-soft)] hover:text-[var(--accent)]"
+              aria-label={`Lihat semua film ${section.title}`}
+            >
+              Lihat Semua
+            </button>
+          </div>
+          <div className="rail-scroll mt-3.5 flex gap-3.5 overflow-x-auto px-4 pb-1 sm:px-6">
             {section.items.slice(sIdx === 0 ? 1 : 0).map((item) => (
               <PosterCard key={`${item.provider}-${item.id}`} item={item} onOpen={onOpen} />
             ))}
@@ -1250,8 +1309,8 @@ function BrowseView({
   const shownTotalApprox = totalCount == null && knownTotalApprox;
 
   return (
-    <div className="px-4 pb-6 pt-4">
-      <h1 className="text-2xl font-extrabold text-[var(--text)]">
+    <div className="px-4 pb-6 pt-4 sm:px-6">
+      <h1 className="text-2xl font-extrabold text-[var(--text)] sm:text-3xl">
         Semua Film · {providerName(provider)}
       </h1>
       <p className="mt-1 text-sm text-[var(--dim)]">
@@ -1316,7 +1375,7 @@ function BrowseView({
           type="button"
           onClick={() => setPage((p) => p + 1)}
           disabled={browse.isFetching}
-          className="mt-6 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+          className="mt-6 min-h-11 btn-primary w-full rounded-xl bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
         >
           {browse.isFetching ? "Memuat…" : "Muat Lebih Banyak"}
         </button>
@@ -1403,7 +1462,7 @@ function SearchView({
   ).length;
 
   return (
-    <div className="px-4 pb-6 pt-4">
+    <div className="px-4 pb-6 pt-4 sm:px-6">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -1424,17 +1483,17 @@ function SearchView({
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="Cari drama di semua provider…"
             aria-label="Kata kunci pencarian drama"
-            className="min-h-11 w-full rounded-full border border-[var(--border)] bg-[var(--surface)] py-2 pl-10 pr-3 text-[var(--text)] placeholder:text-[var(--dim)]"
+            className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2 pl-10 pr-3 text-[var(--text)] outline-none transition-colors placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
           />
         </div>
         <button
           type="submit"
-          className="min-h-11 shrink-0 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+          className="min-h-11 shrink-0 btn-primary rounded-xl bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
         >
           Cari
         </button>
       </form>
-      {keywordError && <p className="mt-2 text-sm text-[var(--accent)]">{keywordError}</p>}
+      {keywordError && <p className="mt-2 text-sm font-medium text-red-400">{keywordError}</p>}
 
       {submitted.length === 0 && (
         <div className="py-14 text-center">
@@ -1588,7 +1647,7 @@ function GenreView({
   const genreName = genre;
 
   return (
-    <div className="px-4 pb-6 pt-4">
+    <div className="px-4 pb-6 pt-4 sm:px-6">
       <button
         type="button"
         onClick={onBack}
@@ -1597,7 +1656,7 @@ function GenreView({
       >
         <ChevronLeft className="h-5 w-5" /> Beranda
       </button>
-      <h1 className="mt-2 text-2xl font-extrabold text-[var(--text)]">
+      <h1 className="mt-2 text-2xl font-extrabold text-[var(--text)] sm:text-3xl">
         {genreName} · {providerName(provider)}
       </h1>
       {items.length > 0 && (
@@ -1823,24 +1882,26 @@ function DetailView({
 
   return (
     <div className="pb-6">
-      <div className="relative">
-        <CoverImg
-          src={drama?.cover ?? null}
-          title={drama?.title ?? "Drama"}
-          className="h-64 w-full sm:h-80"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg)] via-transparent to-black/30" />
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Kembali"
-          className="absolute left-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white"
-        >
-          <ChevronLeft className="h-6 w-6" />
-        </button>
+      <div className="px-4 pt-4 sm:px-6">
+        <div className="relative overflow-hidden rounded-3xl border border-white/5 bg-[var(--surface)]">
+          <CoverImg
+            src={drama?.cover ?? null}
+            title={drama?.title ?? "Drama"}
+            className="h-72 w-full object-[center_22%] sm:h-96"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#070714]/90 via-transparent to-black/25" />
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Kembali"
+            className="absolute left-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/75"
+          >
+            <ChevronLeft className="h-6 w-6" />
+          </button>
+        </div>
       </div>
 
-      <div className="px-4">
+      <div className="px-4 pt-5 sm:px-6">
         {detail.isPending && !drama && <LoadingRow label="Memuat detail drama…" />}
         {detail.data && detail.data.status !== "ok" && !drama && (
           <CatalogNotice
@@ -1851,7 +1912,7 @@ function DetailView({
         )}
         {drama && (
           <>
-            <h1 className="text-2xl font-extrabold leading-tight text-[var(--text)]">{drama.title}</h1>
+            <h1 className="max-w-3xl text-2xl font-extrabold leading-tight text-[var(--text)] sm:text-4xl">{drama.title}</h1>
             <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--dim)]">
               <RatingBadge rating={drama.rating} />
               {drama.episodes != null && <span>{drama.episodes} episode</span>}
@@ -1870,7 +1931,7 @@ function DetailView({
                       key={g}
                       type="button"
                       onClick={() => onOpenGenre(g)}
-                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-semibold text-[var(--text)]"
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-semibold text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent-soft)]"
                     >
                       {g}
                     </button>
@@ -1878,14 +1939,14 @@ function DetailView({
               </div>
             )}
             {"synopsis" in drama && drama.synopsis && (
-              <p className="mt-3 text-sm leading-relaxed text-[var(--text)]">{drama.synopsis}</p>
+              <p className="mt-3 max-w-3xl text-sm leading-relaxed text-[var(--dim)]">{drama.synopsis}</p>
             )}
 
             <div className="mt-4 flex gap-2">
               <button
                 type="button"
                 onClick={() => onWatch(1)}
-                className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+                className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 btn-primary rounded-xl bg-[var(--accent)] px-6 font-bold text-[var(--accent-ink)] sm:flex-none sm:px-8"
               >
                 <Play className="h-5 w-5 fill-current" />{" "}
                 {singleVideo?.title ? `Tonton ${singleVideo.title}` : "Tonton Eps 1"}
@@ -1898,16 +1959,16 @@ function DetailView({
                 }}
                 disabled={toggleFav.isPending}
                 aria-label={favState.data?.favorited ? "Hapus dari favorit" : "Simpan ke favorit"}
-                className="flex min-h-11 w-12 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)] disabled:opacity-50"
+                className="flex min-h-11 w-12 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] transition-colors hover:border-[var(--accent)] disabled:opacity-50"
               >
                 {favState.data?.favorited ? (
-                  <BookmarkCheck className="h-5 w-5 text-[var(--accent)]" />
+                  <BookmarkCheck className="h-5 w-5 text-[var(--accent-soft)]" />
                 ) : (
                   <Bookmark className="h-5 w-5" />
                 )}
               </button>
             </div>
-            {favError && <p className="mt-2 text-sm text-[var(--accent)]">{favError}</p>}
+            {favError && <p className="mt-2 text-sm font-medium text-red-400">{favError}</p>}
           </>
         )}
 
@@ -2023,10 +2084,10 @@ function DetailView({
                             ? `Episode ${ep.number} terkunci, buka halaman langganan`
                             : `Tonton episode ${ep.number}`
                       }
-                      className={`relative flex min-h-11 w-full items-center justify-center rounded-[var(--radius)] text-sm font-bold ${
+                      className={`relative flex min-h-11 w-full items-center justify-center rounded-xl border text-sm font-bold transition-colors ${
                         locked
-                          ? "bg-[var(--surface)] text-[var(--dim)]"
-                          : "bg-[var(--surface-2)] text-[var(--text)]"
+                          ? "border-[var(--border)] bg-[var(--surface)] text-[var(--faint)]"
+                          : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--accent)]"
                       }`}
                     >
                       {ep.number}
@@ -2081,11 +2142,11 @@ function DetailView({
                   ? (singleVideo.title ?? "Video")
                   : `Episode ${download.state.episode}`}{" "}
                 siap diunduh — unduhan dimulai otomatis; kalau tidak mulai,
-                ketuk ikon unduh merah di sampingnya.
+                ketuk ikon unduh ungu di sampingnya.
               </p>
             )}
             {(dlError || download.state?.error) && (
-              <p className="mt-3 text-sm text-[var(--accent)]">
+              <p className="mt-3 text-sm font-medium text-red-400">
                 {dlError ?? download.state?.error}
               </p>
             )}
@@ -2841,7 +2902,7 @@ function Player({
                 setReloadNonce((n) => n + 1);
                 onRetry?.();
               }}
-              className="mt-1 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+              className="mt-1 inline-flex min-h-11 items-center gap-2 btn-primary rounded-xl bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
             >
               <RefreshCw className="h-4 w-4" />
               Coba Lagi
@@ -2924,7 +2985,7 @@ function Player({
       {subtitleLang !== "off" &&
         subtitleTrack.data &&
         subtitleTrack.data.status !== "ok" && (
-          <p className="px-4 pt-2 text-sm text-[var(--accent)]">
+          <p className="px-4 pt-2 text-sm font-medium text-red-400 sm:px-6">
             {subtitleTrack.data.message ??
               "Subtitle tidak bisa dimuat untuk episode ini."}
           </p>
@@ -3069,7 +3130,7 @@ function WatchView({
             <a
               href={download.state.fileUrl}
               download={download.state.filename}
-              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+              className="inline-flex min-h-11 items-center gap-2 btn-primary rounded-xl bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
             >
               <Download className="h-4 w-4" />
               Unduh {titledLabel ?? `Episode ${episode}`}
@@ -3116,7 +3177,7 @@ function WatchView({
               </p>
             )}
           {download.state?.episode === episode && download.state.error && (
-            <p className="mt-2 text-sm text-[var(--accent)]">{download.state.error}</p>
+            <p className="mt-2 text-sm font-medium text-red-400">{download.state.error}</p>
           )}
           {download.state?.episode === episode &&
             download.state.phase === "ready" && (
@@ -3136,7 +3197,7 @@ function WatchView({
           <button
             type="button"
             onClick={onSubscribe}
-            className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-6 font-bold text-[var(--accent-ink)]"
+            className="mt-4 inline-flex min-h-11 items-center gap-2 btn-primary rounded-xl bg-[var(--accent)] px-6 font-bold text-[var(--accent-ink)]"
           >
             <Crown className="h-4 w-4" /> Langganan Rp35.000/bulan
           </button>
@@ -3207,12 +3268,12 @@ function WatchView({
                         ? `Episode ${ep.number} terkunci, buka halaman langganan`
                         : `Putar episode ${ep.number}`
                   }
-                  className={`relative flex min-h-11 items-center justify-center rounded-[var(--radius)] text-sm font-bold ${
+                  className={`relative flex min-h-11 items-center justify-center rounded-xl border text-sm font-bold transition-colors ${
                     current
-                      ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                      ? "btn-primary border-transparent bg-[var(--accent)] text-white"
                       : locked
-                        ? "bg-[var(--surface)] text-[var(--dim)]"
-                        : "bg-[var(--surface-2)] text-[var(--text)]"
+                        ? "border-[var(--border)] bg-[var(--surface)] text-[var(--faint)]"
+                        : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--accent)]"
                   }`}
                 >
                   {ep.number}
@@ -3257,8 +3318,8 @@ function FavoritesView({
     language: null,
   }));
   return (
-    <div className="px-4 pb-6 pt-4">
-      <h1 className="text-2xl font-extrabold text-[var(--text)]">Favorit Saya</h1>
+    <div className="px-4 pb-6 pt-4 sm:px-6">
+      <h1 className="text-2xl font-extrabold text-[var(--text)] sm:text-3xl">Favorit Saya</h1>
       {items.length === 0 ? (
         <div className="py-14 text-center">
           <Bookmark className="mx-auto h-9 w-9 text-[var(--dim)]" />
@@ -3312,9 +3373,11 @@ function SubscribeView({
 
   return (
     <div className="mx-auto max-w-md px-4 pb-6 pt-5">
-      <div className="rounded-[var(--radius)] bg-[var(--surface)] p-5">
-        <Crown className="h-9 w-9 text-[var(--gold)]" />
-        <h1 className="mt-3 text-2xl font-extrabold text-[var(--text)]">Langganan Premium</h1>
+      <div className="rounded-3xl border border-[var(--accent)]/35 bg-gradient-to-br from-[#1d1245] via-[var(--surface)] to-[var(--surface)] p-6">
+        <span className="btn-primary flex h-12 w-12 items-center justify-center rounded-2xl text-white">
+          <Crown className="h-7 w-7" />
+        </span>
+        <h1 className="mt-3 text-2xl font-extrabold text-[var(--text)] sm:text-3xl">Langganan Premium</h1>
         <p className="mt-1 text-4xl font-extrabold text-[var(--text)]">
           Rp35.000
           <span className="text-base font-semibold text-[var(--dim)]"> /bulan</span>
@@ -3326,7 +3389,7 @@ function SubscribeView({
             "Berlaku 30 hari penuh sejak pembayaran terkonfirmasi",
           ].map((line) => (
             <li key={line} className="flex gap-2">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
               <span>{line}</span>
             </li>
           ))}
@@ -3336,7 +3399,7 @@ function SubscribeView({
       {state === "active" && subscription && (
         <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5">
           <p className="flex items-center gap-2 font-bold text-[var(--text)]">
-            <CheckCircle2 className="h-5 w-5 text-[var(--accent)]" /> Langganan aktif
+            <CheckCircle2 className="h-5 w-5 text-emerald-400" /> Langganan aktif
           </p>
           <p className="mt-2 flex items-center gap-2 text-sm text-[var(--dim)]">
             <CalendarClock className="h-4 w-4" />
@@ -3370,7 +3433,7 @@ function SubscribeView({
               )}
               target="_blank"
               rel="noreferrer"
-              className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#25d366] font-bold text-black"
+              className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#25d366] font-bold text-black transition-[filter] hover:brightness-105"
             >
               <MessageCircle className="h-5 w-5" /> Konfirmasi Pembayaran via WhatsApp
             </a>
@@ -3388,7 +3451,7 @@ function SubscribeView({
 
       {(state === "none" || state === "expired") && (
         <form
-          className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5"
+          className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
           onSubmit={(e) => {
             e.preventDefault();
             if (name.trim().length < 2) {
@@ -3415,7 +3478,7 @@ function SubscribeView({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Nama kamu"
-            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)] placeholder:text-[var(--dim)]"
+            className="mt-1 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[var(--text)] outline-none transition-colors placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
           />
           <label htmlFor="sub-wa" className="mt-3 block text-sm font-semibold text-[var(--text)]">
             Nomor WhatsApp
@@ -3427,7 +3490,7 @@ function SubscribeView({
             onChange={(e) => setWhatsapp(e.target.value)}
             placeholder="08xxxxxxxxxx"
             inputMode="tel"
-            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)] placeholder:text-[var(--dim)]"
+            className="mt-1 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[var(--text)] outline-none transition-colors placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
           />
           <label htmlFor="sub-method" className="mt-3 block text-sm font-semibold text-[var(--text)]">
             Metode pembayaran
@@ -3437,7 +3500,7 @@ function SubscribeView({
             {...FIELDS.startSubscription.paymentMethod}
             value={paymentMethod}
             onChange={(e) => setPaymentMethod(e.target.value)}
-            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)]"
+            className="mt-1 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[var(--text)] outline-none transition-colors focus:border-[var(--accent)]"
           >
             {PAYMENT_METHOD_OPTIONS.map((m) => (
               <option key={m.value} value={m.value}>
@@ -3445,11 +3508,11 @@ function SubscribeView({
               </option>
             ))}
           </select>
-          {formError && <p className="mt-2 text-sm text-[var(--accent)]">{formError}</p>}
+          {formError && <p className="mt-2 text-sm font-medium text-red-400">{formError}</p>}
           <button
             type="submit"
             disabled={start.isPending}
-            className="mt-4 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+            className="mt-4 min-h-11 btn-primary w-full rounded-xl bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
           >
             {start.isPending ? "Membuat pesanan…" : "Buat Pesanan Langganan"}
           </button>
@@ -3463,7 +3526,7 @@ function SubscribeView({
 
       {(state === "none" || state === "expired") && <PaymentMethods />}
 
-      {actionError && <p className="mt-3 text-sm text-[var(--accent)]">{actionError}</p>}
+      {actionError && <p className="mt-3 text-sm font-medium text-red-400">{actionError}</p>}
     </div>
   );
 }
@@ -3486,7 +3549,7 @@ function MemberStatusCard({
   return (
     <div className="rounded-[var(--radius)] bg-[var(--surface)] p-5">
       <p className="flex items-center gap-2 font-bold text-[var(--text)]">
-        <CheckCircle2 className="h-5 w-5 text-[var(--accent)]" /> Masuk sebagai {member.name}
+        <CheckCircle2 className="h-5 w-5 text-emerald-400" /> Masuk sebagai {member.name}
       </p>
       <p className="mt-1 text-sm text-[var(--dim)]">WhatsApp {member.whatsapp}</p>
       {member.status === "active" && (
@@ -3509,7 +3572,7 @@ function MemberStatusCard({
           <button
             type="button"
             onClick={onSubscribe}
-            className="mt-3 min-h-10 rounded-full bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
+            className="mt-3 min-h-10 btn-primary rounded-xl bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
           >
             Ke halaman langganan
           </button>
@@ -3524,7 +3587,7 @@ function MemberStatusCard({
           <button
             type="button"
             onClick={onSubscribe}
-            className="mt-3 min-h-10 rounded-full bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
+            className="mt-3 min-h-10 btn-primary rounded-xl bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
           >
             Perpanjang langganan
           </button>
@@ -3538,7 +3601,7 @@ function MemberStatusCard({
           <button
             type="button"
             onClick={onSubscribe}
-            className="mt-3 min-h-10 rounded-full bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
+            className="mt-3 min-h-10 btn-primary rounded-xl bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
           >
             Langganan {SUBSCRIPTION_PRICE_LABEL}/bulan
           </button>
@@ -3591,7 +3654,7 @@ function LoginView({
   return (
     <div className="mx-auto max-w-md px-4 pb-6 pt-5">
       <h1 className="flex items-center gap-2 text-2xl font-extrabold text-[var(--text)]">
-        <LogIn className="h-6 w-6 text-[var(--accent)]" /> Masuk Member
+        <LogIn className="h-6 w-6 text-[var(--accent-soft)]" /> Masuk Member
       </h1>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
         Masuk dengan nomor WhatsApp yang kamu pakai saat berlangganan. Akses menonton mengikuti
@@ -3604,7 +3667,7 @@ function LoginView({
         </div>
       ) : (
         <form
-          className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5"
+          className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
           onSubmit={(e) => {
             e.preventDefault();
             if (whatsapp.trim().length < 8) {
@@ -3626,7 +3689,7 @@ function LoginView({
             onChange={(e) => setWhatsapp(e.target.value)}
             placeholder="08xxxxxxxxxx"
             inputMode="tel"
-            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)] placeholder:text-[var(--dim)]"
+            className="mt-1 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[var(--text)] outline-none transition-colors placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
           />
           <label htmlFor="login-name" className="mt-3 block text-sm font-semibold text-[var(--text)]">
             Nama <span className="font-normal text-[var(--dim)]">(sesuai nama saat berlangganan)</span>
@@ -3637,9 +3700,9 @@ function LoginView({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Nama kamu"
-            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)] placeholder:text-[var(--dim)]"
+            className="mt-1 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[var(--text)] outline-none transition-colors placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
           />
-          {formError && <p className="mt-2 text-sm text-[var(--accent)]">{formError}</p>}
+          {formError && <p className="mt-2 text-sm font-medium text-red-400">{formError}</p>}
           {notFound && (
             <div className="mt-3 rounded-[var(--radius)] border border-[var(--gold)] p-3">
               <p className="text-sm leading-relaxed text-[var(--text)]">
@@ -3649,7 +3712,7 @@ function LoginView({
               <button
                 type="button"
                 onClick={onSubscribe}
-                className="mt-3 min-h-10 rounded-full bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
+                className="mt-3 min-h-10 btn-primary rounded-xl bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
               >
                 Ke halaman langganan
               </button>
@@ -3658,7 +3721,7 @@ function LoginView({
           <button
             type="submit"
             disabled={login.isPending}
-            className="mt-4 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+            className="mt-4 min-h-11 btn-primary w-full rounded-xl bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
           >
             {login.isPending ? "Memeriksa…" : "Masuk"}
           </button>
@@ -3766,7 +3829,7 @@ function AdminView({
           type="button"
           disabled={approve.isPending}
           onClick={() => approve.mutate(s.id)}
-          className="mt-3 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+          className="mt-3 min-h-11 btn-primary w-full rounded-xl bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
         >
           {approve.isPending ? "Menyetujui…" : "Setujui — Aktifkan 30 Hari"}
         </button>
@@ -3798,7 +3861,7 @@ function AdminView({
       ) : adminToken == null ? (
         <form
           noValidate
-          className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5"
+          className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
           onSubmit={(e) => {
             e.preventDefault();
             if (access.data?.tokenSet) {
@@ -3837,13 +3900,13 @@ function AdminView({
             value={tokenInput}
             onChange={(e) => setTokenInput(e.target.value)}
             placeholder="Token admin"
-            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)] placeholder:text-[var(--dim)]"
+            className="mt-1 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[var(--text)] outline-none transition-colors placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
           />
-          {formError && <p className="mt-2 text-sm text-[var(--accent)]">{formError}</p>}
+          {formError && <p className="mt-2 text-sm font-medium text-red-400">{formError}</p>}
           <button
             type="submit"
             disabled={setup.isPending}
-            className="mt-4 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+            className="mt-4 min-h-11 btn-primary w-full rounded-xl bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
           >
             {setup.isPending
               ? "Menyimpan…"
@@ -3866,7 +3929,7 @@ function AdminView({
               <LogOut className="h-3.5 w-3.5" /> Kunci lagi
             </button>
           </div>
-          {formError && <p className="mt-2 text-sm text-[var(--accent)]">{formError}</p>}
+          {formError && <p className="mt-2 text-sm font-medium text-red-400">{formError}</p>}
           {list.isPending ? (
             <p className="mt-4 text-sm text-[var(--dim)]">Memuat daftar langganan…</p>
           ) : list.isError ? (
@@ -4019,14 +4082,14 @@ function ApiSettingsSection({
             onChange={(e) => setApiKey(e.target.value)}
             placeholder="Tempel kunci DramaBuzz…"
             autoComplete="off"
-            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)] placeholder:text-[var(--dim)]"
+            className="mt-1 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[var(--text)] outline-none transition-colors placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
           />
-          {keyError && <p className="mt-2 text-sm text-[var(--accent)]">{keyError}</p>}
-          {saveError && <p className="mt-2 text-sm text-[var(--accent)]">{saveError}</p>}
+          {keyError && <p className="mt-2 text-sm font-medium text-red-400">{keyError}</p>}
+          {saveError && <p className="mt-2 text-sm font-medium text-red-400">{saveError}</p>}
           <button
             type="submit"
             disabled={save.isPending}
-            className="mt-3 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+            className="mt-3 min-h-11 btn-primary w-full rounded-xl bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
           >
             {save.isPending ? "Menyimpan…" : "Simpan API Key"}
           </button>
@@ -4258,21 +4321,131 @@ export function App() {
     v === "detail" || v === "watch" || v === "genre" ? "home" : v;
   const activeTab = navTab(view.name);
 
+  // One nav definition drives the desktop sidebar, the phone pill tabs,
+  // and the phone bottom bar — the reference design's three nav surfaces.
+  const navItems = [
+    { name: "home", label: "Beranda", icon: Home },
+    { name: "browse", label: "Jelajahi", icon: LayoutGrid },
+    { name: "search", label: "Cari", icon: Search },
+    { name: "favorites", label: "Favorit", icon: Bookmark },
+    { name: "subscribe", label: "Langganan", icon: Crown },
+  ] as const;
+
+  const logo = (
+    <>
+      <span className="btn-primary flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white">
+        <Play className="ml-0.5 h-4 w-4 fill-current" />
+      </span>
+      <span className="whitespace-nowrap text-base font-extrabold tracking-tight sm:text-lg">
+        aanjutawan <span className="text-[var(--accent-soft)]">drama</span>
+      </span>
+    </>
+  );
+
   return (
     <div className="min-h-screen bg-[var(--bg)] font-sans text-[var(--text)]">
-      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)] pt-safe">
-        <div className="flex items-center gap-2 px-3 py-2.5">
+      {/* Desktop sidebar (reference design). Hidden on the admin page and
+          below lg, where the pill tabs + bottom bar take over. There is
+          deliberately no admin/settings entry here — admin is #admin by
+          direct address only. */}
+      {view.name !== "admin" && (
+        <aside
+          className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-[var(--border)] bg-[var(--bg-2)] px-4 py-5 lg:flex"
+          aria-label="Navigasi utama"
+        >
           <button
             type="button"
             onClick={goHome}
-            className="flex shrink-0 items-center gap-1.5 font-extrabold tracking-tight text-[var(--text)]"
+            className="flex items-center gap-2.5 px-1 text-left"
             aria-label="Ke beranda aanjutawan drama"
           >
-            <Clapperboard className="h-6 w-6 shrink-0 text-[var(--accent)]" />
-            <span className="whitespace-nowrap text-base sm:text-lg">
-              aanjutawan <span className="text-[var(--accent)]">drama</span>
+            {logo}
+          </button>
+          <nav className="mt-9 flex flex-col gap-1.5">
+            {navItems.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.name;
+              return (
+                <button
+                  key={tab.name}
+                  type="button"
+                  onClick={() => goTab(tab.name)}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-left text-sm font-semibold transition-colors ${
+                    active
+                      ? "btn-primary text-white"
+                      : "text-[var(--dim)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                  }`}
+                >
+                  <Icon className="h-5 w-5 shrink-0" />
+                  {tab.label}
+                  {tab.name === "subscribe" && subscribed && (
+                    <span className="ml-auto h-2 w-2 rounded-full bg-emerald-400" aria-label="Langganan aktif" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+          <button
+            type="button"
+            onClick={goLogin}
+            className="mt-auto flex w-full items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:border-[var(--accent)]/60"
+            aria-label={
+              member.data?.loggedIn
+                ? `Member: ${member.data.name ?? "masuk"}`
+                : "Masuk member"
+            }
+          >
+            {member.data?.loggedIn ? (
+              <span className="btn-primary flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-extrabold text-white">
+                {(member.data.name ?? "M").slice(0, 1).toUpperCase()}
+              </span>
+            ) : (
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--dim)]">
+                <LogIn className="h-5 w-5" />
+              </span>
+            )}
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-bold text-[var(--text)]">
+                {member.data?.loggedIn ? (member.data.name ?? "Member") : "Tamu"}
+              </span>
+              <span className="block truncate text-xs text-[var(--dim)]">
+                {member.data?.loggedIn
+                  ? subscribed
+                    ? "Langganan aktif"
+                    : "Member"
+                  : "Masuk untuk menonton"}
+              </span>
             </span>
           </button>
+        </aside>
+      )}
+
+      <div className={view.name !== "admin" ? "lg:pl-60" : undefined}>
+      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/85 pt-safe backdrop-blur-xl">
+        <div className="flex items-center gap-2 px-3 py-2.5 sm:px-6">
+          <button
+            type="button"
+            onClick={goHome}
+            className={`flex shrink-0 items-center gap-2.5 text-[var(--text)] ${
+              view.name !== "admin" ? "lg:hidden" : ""
+            }`}
+            aria-label="Ke beranda aanjutawan drama"
+          >
+            {logo}
+          </button>
+          {/* Desktop search bar (reference design): opens the Cari tab. */}
+          {view.name !== "admin" && (
+            <button
+              type="button"
+              onClick={() => goTab("search")}
+              className="hidden min-h-10 w-full max-w-md items-center gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 text-left text-sm text-[var(--faint)] transition-colors hover:border-[var(--accent)]/60 lg:flex xl:max-w-xl"
+              aria-label="Cari drama"
+            >
+              <Search className="h-4.5 w-4.5 shrink-0" />
+              Cari drama, judul, atau genre…
+            </button>
+          )}
           {/* Customer header controls (provider, search, member login).
               Hidden on the admin page; there is no settings/admin button
               here at all — admin is #admin by direct address only. */}
@@ -4285,7 +4458,7 @@ export function App() {
             id="provider-select"
             value={provider}
             onChange={(e) => changeProvider(e.target.value)}
-            className="ml-auto min-h-10 w-full min-w-0 max-w-[132px] rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--text)] sm:max-w-[170px]"
+            className="ml-auto min-h-10 w-full min-w-0 max-w-[132px] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--text)] sm:max-w-[180px] lg:max-w-[220px]"
           >
             {PROVIDER_GROUPS.map((group) => {
               const members = providerList.filter(
@@ -4305,9 +4478,6 @@ export function App() {
               );
             })}
           </select>
-          {/* No search icon here: the bottom nav already has Cari, and at
-              phone width the extra icon pushed the member-login button
-              off-screen. */}
           <button
             type="button"
             onClick={goLogin}
@@ -4316,10 +4486,10 @@ export function App() {
                 ? `Member: ${member.data.name ?? "masuk"}`
                 : "Masuk member"
             }
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--text)]"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--text)] transition-colors hover:bg-[var(--surface)]"
           >
             {member.data?.loggedIn ? (
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-extrabold text-[var(--accent-ink)]">
+              <span className="btn-primary flex h-8 w-8 items-center justify-center rounded-full text-xs font-extrabold text-white">
                 {(member.data.name ?? "M").slice(0, 1).toUpperCase()}
               </span>
             ) : (
@@ -4329,6 +4499,32 @@ export function App() {
             </>
           )}
         </div>
+        {/* Phone pill tabs (reference design), above the bottom bar. */}
+        {view.name !== "admin" && (
+          <nav
+            className="rail-scroll flex gap-2 overflow-x-auto px-3 pb-2.5 sm:px-6 lg:hidden"
+            aria-label="Menu utama"
+          >
+            {navItems.map((tab) => {
+              const active = activeTab === tab.name;
+              return (
+                <button
+                  key={tab.name}
+                  type="button"
+                  onClick={() => goTab(tab.name)}
+                  aria-current={active ? "page" : undefined}
+                  className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
+                    active
+                      ? "btn-primary text-white"
+                      : "border border-[var(--border)] bg-[var(--surface)] text-[var(--dim)]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+        )}
         {subscription.data?.state === "pending" &&
           view.name !== "subscribe" &&
           view.name !== "admin" && (
@@ -4342,7 +4538,7 @@ export function App() {
         )}
       </header>
 
-      <main className="pb-24">
+      <main className="pb-24 lg:pb-10">
         {view.name === "home" && (
           <HomeView
             provider={provider}
@@ -4461,22 +4657,15 @@ export function App() {
           />
         )}
       </main>
+      </div>
 
       {view.name !== "admin" && (
       <nav
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--bg)] pb-safe"
-        aria-label="Navigasi utama"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--bg-2)]/95 pb-safe backdrop-blur-xl lg:hidden"
+        aria-label="Navigasi bawah"
       >
-        <div className="mx-auto grid max-w-md grid-cols-5">
-          {(
-            [
-              { name: "home", label: "Beranda", icon: Home },
-              { name: "browse", label: "Jelajahi", icon: LayoutGrid },
-              { name: "search", label: "Cari", icon: Search },
-              { name: "favorites", label: "Favorit", icon: Bookmark },
-              { name: "subscribe", label: "Langganan", icon: Crown },
-            ] as const
-          ).map((tab) => {
+        <div className="mx-auto grid max-w-md grid-cols-5 px-1">
+          {navItems.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.name;
             return (
@@ -4486,11 +4675,17 @@ export function App() {
                 onClick={() => goTab(tab.name)}
                 aria-label={tab.label}
                 aria-current={active ? "page" : undefined}
-                className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-semibold ${
-                  active ? "text-[var(--accent)]" : "text-[var(--dim)]"
+                className={`flex min-h-14 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
+                  active ? "text-[var(--accent-soft)]" : "text-[var(--faint)]"
                 }`}
               >
-                <Icon className="h-5 w-5" />
+                <span
+                  className={`flex items-center justify-center rounded-full px-3.5 py-1 ${
+                    active ? "bg-[var(--accent)]/20" : ""
+                  }`}
+                >
+                  <Icon className="h-5 w-5" />
+                </span>
                 {tab.label}
                 {tab.name === "subscribe" && subscribed && (
                   <span className="sr-only">(aktif)</span>
