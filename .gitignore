@@ -2,11 +2,10 @@
 node_modules/
 bun.lockb
 
-# Build output
-dist/
-client/dist/
+# Build output — client/dist/ dan server/dist/ SENGAJA di-commit:
+# paket ini di-deploy apa adanya ke Hostinger tanpa build step, jadi
+# bundle yang sudah jadi harus ada di repo (lihat DEPLOY.md Opsi B).
 client/dist-cvm/
-server/dist/
 .space-build/
 .space-build-cvm/
 *.tsbuildinfo

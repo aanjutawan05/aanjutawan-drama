@@ -17,10 +17,12 @@ Bookmark,
 BookmarkCheck,
 CalendarClock,
 Captions,
+Check,
 CheckCircle2,
 ChevronLeft,
 Clapperboard,
 Clock,
+Copy,
 Crown,
 Download,
 Gauge,
@@ -30,19 +32,26 @@ KeyRound,
 LayoutGrid,
 Loader2,
 Lock,
+LogIn,
+LogOut,
+MessageCircle,
 Play,
 PlugZap,
+QrCode,
 RefreshCw,
 Search,
 Settings as SettingsIcon,
+ShieldCheck,
 Star,
 Trash2,
 Volume2,
+Wallet,
 WifiOff,
 } from "lucide-react";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
+import qrisPoster from "./assets/qris-poster.jpeg";
 
 const FIELDS = actionFields<typeof Actions>();
 
@@ -108,6 +117,8 @@ type View =
   | { name: "search" }
   | { name: "favorites" }
   | { name: "subscribe" }
+  | { name: "login" }
+  | { name: "admin" }
   | { name: "settings" }
   | { name: "genre"; genre: string }
   | {
@@ -151,6 +162,177 @@ function formatDate(iso: string): string {
     month: "long",
     year: "numeric",
   });
+}
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Payment methods (Aanjutawan Store) — numbers exactly as the owner
+// provided them; do not retype or reformat the digits.
+// ---------------------------------------------------------------------------
+
+const ADMIN_WHATSAPP = "6285159809665";
+const SUBSCRIPTION_PRICE_LABEL = "Rp35.000";
+
+const BANK_METHODS: { id: string; label: string; number: string; holder: string }[] = [
+  { id: "bca", label: "Bank BCA", number: "0322399471", holder: "Alrahmanto" },
+  { id: "jago", label: "Bank Jago", number: "100990716618", holder: "Alrahmanto" },
+  { id: "seabank", label: "Seabank", number: "901185682746", holder: "Alrahmanto" },
+  { id: "bni", label: "BNI", number: "2096622981", holder: "Alrahmanto" },
+];
+
+const EWALLET_METHODS: { id: string; label: string; number: string; holder: string }[] = [
+  { id: "gopay-1", label: "Gopay", number: "082384898167", holder: "Alrahmanto" },
+  { id: "gopay-2", label: "Gopay", number: "085159809665", holder: "Turiyah" },
+  { id: "dana", label: "Dana", number: "085805421635", holder: "ALRAHMANTO" },
+  { id: "ovo", label: "Ovo", number: "082384898167", holder: "Alrahmanto" },
+];
+
+// Labels offered on the subscribe form's payment-method picker; the chosen
+// label is stored on the order and shown on the admin approval page.
+const PAYMENT_METHOD_OPTIONS: { value: string; label: string }[] = [
+  { value: "QRIS", label: "QRIS (semua e-wallet & m-banking)" },
+  ...BANK_METHODS.map((m) => ({ value: m.label, label: `${m.label} — ${m.number}` })),
+  { value: "Gopay", label: "Gopay — 082384898167 / 085159809665" },
+  { value: "Dana", label: "Dana — 085805421635" },
+  { value: "Ovo", label: "Ovo — 082384898167" },
+];
+
+function whatsappConfirmUrl(name: string, paymentMethod: string | null): string {
+  const lines = [
+    "Halo Admin aanjutawan drama, saya sudah membayar langganan.",
+    "",
+    `Nama: ${name}`,
+    `Langganan: ${SUBSCRIPTION_PRICE_LABEL}/1 bulan`,
+    `Metode pembayaran: ${paymentMethod ?? "-"}`,
+    `Jumlah: ${SUBSCRIPTION_PRICE_LABEL}`,
+    "",
+    "Mohon konfirmasi pembayaran saya supaya langganan saya aktif. Terima kasih.",
+  ];
+  return `https://wa.me/${ADMIN_WHATSAPP}?text=${encodeURIComponent(lines.join("\n"))}`;
+}
+
+function CopyNumberButton({ number, label }: { number: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-label={`Salin nomor ${label} ${number}`}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(number);
+        } catch {
+          const ta = document.createElement("textarea");
+          ta.value = number;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand("copy");
+          } catch {
+            // clipboard unavailable; the number stays visible to copy by hand
+          }
+          document.body.removeChild(ta);
+        }
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2000);
+      }}
+      className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-bold text-[var(--text)]"
+    >
+      {copied ? (
+        <Check className="h-3.5 w-3.5 text-[var(--accent)]" />
+      ) : (
+        <Copy className="h-3.5 w-3.5" />
+      )}
+      {copied ? "Tersalin" : "Salin"}
+    </button>
+  );
+}
+
+function PaymentMethodRow({
+  label,
+  number,
+  holder,
+}: {
+  label: string;
+  number: string;
+  holder: string;
+}) {
+  return (
+    <li className="flex items-center gap-3 py-2.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-bold text-[var(--text)]">{label}</p>
+        <p className="break-all text-sm tabular-nums text-[var(--text)]">{number}</p>
+        <p className="text-xs text-[var(--dim)]">a/n {holder}</p>
+      </div>
+      <CopyNumberButton number={number} label={label} />
+    </li>
+  );
+}
+
+// The full "Pembayaran Bisa Melalui" block: QRIS poster + bank and
+// e-wallet lists with copy buttons, shown in the subscription flow.
+function PaymentMethods() {
+  return (
+    <section
+      aria-label="Metode pembayaran"
+      className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5"
+    >
+      <h2 className="flex items-center gap-2 font-bold text-[var(--text)]">
+        <Wallet className="h-5 w-5 text-[var(--gold)]" /> Pembayaran Bisa Melalui
+      </h2>
+
+      <div className="mt-4">
+        <p className="flex items-center gap-2 text-sm font-bold text-[var(--text)]">
+          <QrCode className="h-4 w-4" /> QRIS
+        </p>
+        <img
+          src={qrisPoster}
+          alt="Poster QRIS Aanjutawan Store — scan untuk membayar langganan"
+          className="mt-2 w-full rounded-[var(--radius)] border border-[var(--border)]"
+          loading="lazy"
+        />
+        <p className="mt-2 text-center text-xs leading-relaxed text-[var(--dim)]">
+          Aanjutawan Store · NMID ID102326355264 · A01
+          <br />
+          Satu QRIS untuk semua aplikasi pembayaran.
+        </p>
+      </div>
+
+      <div className="mt-5">
+        <h3 className="text-sm font-bold text-[var(--text)]">Transfer Bank (a/n Alrahmanto)</h3>
+        <ul className="divide-y divide-[var(--border)]">
+          {BANK_METHODS.map((m) => (
+            <PaymentMethodRow key={m.id} label={m.label} number={m.number} holder={m.holder} />
+          ))}
+        </ul>
+      </div>
+
+      <div className="mt-4">
+        <h3 className="text-sm font-bold text-[var(--text)]">E-Wallet</h3>
+        <ul className="divide-y divide-[var(--border)]">
+          {EWALLET_METHODS.map((m) => (
+            <PaymentMethodRow key={m.id} label={m.label} number={m.number} holder={m.holder} />
+          ))}
+        </ul>
+      </div>
+
+      <p className="mt-4 text-xs leading-relaxed text-[var(--dim)]">
+        Bayar {SUBSCRIPTION_PRICE_LABEL} ke salah satu tujuan di atas, lalu konfirmasi lewat
+        WhatsApp dengan tombol konfirmasi di halaman ini. Setelah admin mengonfirmasi, langganan
+        aktif selama 30 hari.
+      </p>
+    </section>
+  );
 }
 
 // Indonesian display names for the language codes the providers use
@@ -901,7 +1083,7 @@ function HomeView({
           <Crown className="h-8 w-8 shrink-0 text-[var(--gold)]" />
           <span>
             <span className="block font-bold text-[var(--text)]">
-              Langganan Rp25.000/bulan
+              Langganan Rp35.000/bulan
             </span>
             <span className="block text-sm text-[var(--dim)]">
               Nonton semua drama &amp; semua episode tanpa batas. 2 episode pertama gratis.
@@ -1511,6 +1693,7 @@ function DetailView({
   provider,
   dramaId,
   fallback,
+  memberToken,
   onBack,
   onWatch,
   onOpenSettings,
@@ -1520,6 +1703,7 @@ function DetailView({
   provider: string;
   dramaId: string;
   fallback: DramaItem | null;
+  memberToken: string | null;
   onBack: () => void;
   onWatch: (episode: number) => void;
   onOpenSettings: () => void;
@@ -1533,7 +1717,12 @@ function DetailView({
   const download = useEpisodeDownload();
   const dlInfo = useMutation({
     mutationFn: async (ep: number) =>
-      api.getDownloadInfo({ provider, dramaId, episode: ep }),
+      api.getDownloadInfo({
+        provider,
+        dramaId,
+        episode: ep,
+        memberToken: memberToken ?? undefined,
+      }),
     onSuccess: (data, ep) => {
       if (data.status === "ok") {
         // When the provider's episode list carries an honest note
@@ -1541,7 +1730,7 @@ function DetailView({
         // named after the entry's own label, not "Episode N".
         const epsData = queryClient.getQueryData<
           ApiResponse<typeof api, "getEpisodes">
-        >(["episodes", provider, dramaId]);
+        >(["episodes", provider, dramaId, memberToken ?? ""]);
         const label =
           epsData?.status === "ok" && epsData.note
             ? (epsData.episodes.find((e) => e.number === ep)?.title ?? undefined)
@@ -1570,8 +1759,14 @@ function DetailView({
     queryFn: () => api.getDramaDetail({ provider, dramaId }),
   });
   const episodes = useQuery({
-    queryKey: ["episodes", provider, dramaId],
-    queryFn: () => api.getEpisodes({ provider, dramaId, page: 1 }),
+    queryKey: ["episodes", provider, dramaId, memberToken ?? ""],
+    queryFn: () =>
+      api.getEpisodes({
+        provider,
+        dramaId,
+        page: 1,
+        memberToken: memberToken ?? undefined,
+      }),
   });
   const favState = useQuery({
     queryKey: ["isFavorite", provider, dramaId],
@@ -1600,7 +1795,12 @@ function DetailView({
     warmedRef.current = true;
     void (async () => {
       try {
-        const r = await api.getPlayUrl({ provider, dramaId, episode: 1 });
+        const r = await api.getPlayUrl({
+          provider,
+          dramaId,
+          episode: 1,
+          memberToken: memberToken ?? undefined,
+        });
         if (r.status === "ok" && r.downloadKind === "mp4" && r.mediaSession) {
           await api.prepareMediaFile({ session: r.mediaSession });
         }
@@ -1759,7 +1959,7 @@ function DetailView({
           </p>
         ) : !subscribed ? (
           <p className="mt-1 text-sm text-[var(--dim)]">
-            Episode 1–{freeCount} gratis. Sisanya terbuka dengan langganan Rp25.000/bulan.{" "}
+            Episode 1–{freeCount} gratis. Sisanya terbuka dengan langganan Rp35.000/bulan.{" "}
             <button type="button" onClick={onSubscribe} className="font-bold text-[var(--gold)] underline">
               Langganan sekarang
             </button>
@@ -1970,6 +2170,7 @@ function Player({
   subtitles,
   audioLanguages,
   mediaSession,
+  memberToken,
   onRetry,
 }: {
   src: string;
@@ -1980,6 +2181,7 @@ function Player({
   episode: number;
   subtitles: { lang: string; label: string }[];
   audioLanguages: { code: string; name: string }[];
+  memberToken: string | null;
   // Server media session for this episode: every stream byte reaches the
   // browser through this site's server, never from a provider host.
   mediaSession: string | null;
@@ -2035,9 +2237,15 @@ function Player({
   // The subtitle file for the current selection, converted to WebVTT by the
   // server (providers serve SRT, which a <track> element cannot render).
   const subtitleTrack = useQuery({
-    queryKey: ["subtitleTrack", provider, dramaId, episode, subtitleLang],
+    queryKey: ["subtitleTrack", provider, dramaId, episode, subtitleLang, memberToken ?? ""],
     queryFn: () =>
-      api.getSubtitleTrack({ provider, dramaId, episode, lang: subtitleLang }),
+      api.getSubtitleTrack({
+        provider,
+        dramaId,
+        episode,
+        lang: subtitleLang,
+        memberToken: memberToken ?? undefined,
+      }),
     enabled: subtitleLang !== "off",
   });
 
@@ -2770,6 +2978,7 @@ function WatchView({
   title,
   cover,
   episode,
+  memberToken,
   onBack,
   onChangeEpisode,
   onSubscribe,
@@ -2780,19 +2989,21 @@ function WatchView({
   title: string;
   cover: string | null;
   episode: number;
+  memberToken: string | null;
   onBack: () => void;
   onChangeEpisode: (episode: number) => void;
   onSubscribe: () => void;
   onOpenSettings: () => void;
 }) {
   const play = useQuery({
-    queryKey: ["play", provider, dramaId, episode],
+    queryKey: ["play", provider, dramaId, episode, memberToken ?? ""],
     queryFn: () =>
       api.getPlayUrl({
         provider,
         dramaId,
         episode,
         supportsHevc: browserSupportsHevc(),
+        memberToken: memberToken ?? undefined,
       }),
     // Selalu sesi BARU saat Play ditekan: jangan pakai hasil cache
     // (mis. dari halaman detail) — auth stream FlexTV kedaluwarsa
@@ -2802,8 +3013,14 @@ function WatchView({
     refetchOnWindowFocus: false,
   });
   const episodes = useQuery({
-    queryKey: ["episodes", provider, dramaId],
-    queryFn: () => api.getEpisodes({ provider, dramaId, page: 1 }),
+    queryKey: ["episodes", provider, dramaId, memberToken ?? ""],
+    queryFn: () =>
+      api.getEpisodes({
+        provider,
+        dramaId,
+        page: 1,
+        memberToken: memberToken ?? undefined,
+      }),
   });
   const record = useMutation({
     mutationFn: () =>
@@ -2875,6 +3092,7 @@ function WatchView({
           subtitles={play.data.subtitles}
           audioLanguages={play.data.audioLanguages}
           mediaSession={play.data.mediaSession}
+          memberToken={memberToken}
           onRetry={() => void play.refetch()}
         />
       )}
@@ -2956,7 +3174,7 @@ function WatchView({
             onClick={onSubscribe}
             className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-6 font-bold text-[var(--accent-ink)]"
           >
-            <Crown className="h-4 w-4" /> Langganan Rp25.000/bulan
+            <Crown className="h-4 w-4" /> Langganan Rp35.000/bulan
           </button>
         </div>
       )}
@@ -3101,31 +3319,30 @@ function FavoritesView({
 function SubscribeView({
   subscription,
   onChanged,
+  onOpenLogin,
 }: {
   subscription: Subscription | undefined;
   onChanged: () => void;
+  onOpenLogin: () => void;
 }) {
   const [name, setName] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("QRIS");
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const start = useMutation({
-    mutationFn: async () => api.startSubscription({ name: name.trim(), whatsapp: whatsapp.trim() }),
+    mutationFn: async () =>
+      api.startSubscription({
+        name: name.trim(),
+        whatsapp: whatsapp.trim(),
+        paymentMethod,
+      }),
     onSuccess: () => {
       setActionError(null);
       onChanged();
     },
     onError: () => setActionError("Gagal membuat pesanan langganan. Periksa isian lalu coba lagi."),
-  });
-  const confirm = useMutation({
-    mutationFn: async () => api.confirmSubscriptionPaid({}),
-    onSuccess: () => {
-      setActionError(null);
-      onChanged();
-    },
-    onError: () =>
-      setActionError("Belum ada pesanan yang menunggu pembayaran, atau aktivasi gagal. Coba lagi."),
   });
 
   const state = subscription?.state ?? "none";
@@ -3136,7 +3353,7 @@ function SubscribeView({
         <Crown className="h-9 w-9 text-[var(--gold)]" />
         <h1 className="mt-3 text-2xl font-extrabold text-[var(--text)]">Langganan Premium</h1>
         <p className="mt-1 text-4xl font-extrabold text-[var(--text)]">
-          Rp25.000
+          Rp35.000
           <span className="text-base font-semibold text-[var(--dim)]"> /bulan</span>
         </p>
         <ul className="mt-4 space-y-2 text-sm text-[var(--text)]">
@@ -3170,22 +3387,40 @@ function SubscribeView({
       )}
 
       {state === "pending" && (
-        <div className="mt-4 rounded-[var(--radius)] border border-[var(--gold)] bg-[var(--surface)] p-5">
-          <h2 className="font-bold text-[var(--text)]">Pesanan menunggu pembayaran</h2>
-          <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
-            Atas nama {subscription?.name} ({subscription?.whatsapp}). Selesaikan pembayaran
-            Rp25.000 sesuai petunjuk yang diberikan admin lewat WhatsApp, lalu ketuk tombol di bawah
-            untuk mengaktifkan langganan 30 hari.
-          </p>
-          <button
-            type="button"
-            disabled={confirm.isPending}
-            onClick={() => confirm.mutate()}
-            className="mt-4 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
-          >
-            {confirm.isPending ? "Mengaktifkan…" : "Saya Sudah Bayar — Aktifkan"}
-          </button>
-        </div>
+        <>
+          <div className="mt-4 rounded-[var(--radius)] border border-[var(--gold)] bg-[var(--surface)] p-5">
+            <h2 className="font-bold text-[var(--text)]">Pesanan menunggu pembayaran</h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
+              Atas nama {subscription?.name} ({subscription?.whatsapp})
+              {subscription?.paymentMethod
+                ? ` · metode: ${subscription.paymentMethod}`
+                : ""}
+              . Bayar {SUBSCRIPTION_PRICE_LABEL} ke salah satu tujuan pembayaran di bawah ini,
+              lalu konfirmasi ke admin lewat WhatsApp. Setelah admin menyetujui pembayaranmu,
+              langganan aktif selama 30 hari — masuk (login) dengan nomor WhatsApp-mu untuk mulai
+              menonton semua episode.
+            </p>
+            <a
+              href={whatsappConfirmUrl(
+                subscription?.name ?? "",
+                subscription?.paymentMethod ?? null,
+              )}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#25d366] font-bold text-black"
+            >
+              <MessageCircle className="h-5 w-5" /> Konfirmasi Pembayaran via WhatsApp
+            </a>
+            <button
+              type="button"
+              onClick={onOpenLogin}
+              className="mt-3 min-h-11 w-full rounded-full border border-[var(--border)] font-bold text-[var(--text)]"
+            >
+              Sudah disetujui admin? Masuk di sini
+            </button>
+          </div>
+          <PaymentMethods />
+        </>
       )}
 
       {(state === "none" || state === "expired") && (
@@ -3231,6 +3466,22 @@ function SubscribeView({
             inputMode="tel"
             className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)] placeholder:text-[var(--dim)]"
           />
+          <label htmlFor="sub-method" className="mt-3 block text-sm font-semibold text-[var(--text)]">
+            Metode pembayaran
+          </label>
+          <select
+            id="sub-method"
+            {...FIELDS.startSubscription.paymentMethod}
+            value={paymentMethod}
+            onChange={(e) => setPaymentMethod(e.target.value)}
+            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)]"
+          >
+            {PAYMENT_METHOD_OPTIONS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
           {formError && <p className="mt-2 text-sm text-[var(--accent)]">{formError}</p>}
           <button
             type="submit"
@@ -3240,13 +3491,440 @@ function SubscribeView({
             {start.isPending ? "Membuat pesanan…" : "Buat Pesanan Langganan"}
           </button>
           <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">
-            Setelah pesanan dibuat, admin menghubungimu lewat WhatsApp untuk pembayaran. Langganan
-            aktif 30 hari setelah pembayaran terkonfirmasi.
+            Setelah pesanan dibuat, bayar {SUBSCRIPTION_PRICE_LABEL} ke metode pembayaran pilihanmu
+            di bawah ini, lalu konfirmasi lewat WhatsApp. Admin menyetujui pembayaranmu dan
+            langganan aktif 30 hari sejak disetujui.
           </p>
         </form>
       )}
 
+      {(state === "none" || state === "expired") && <PaymentMethods />}
+
       {actionError && <p className="mt-3 text-sm text-[var(--accent)]">{actionError}</p>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Member login
+// ---------------------------------------------------------------------------
+
+type MemberSession = ApiResponse<typeof api, "getMemberSession">;
+
+function MemberStatusCard({
+  member,
+  onSubscribe,
+  onLogout,
+}: {
+  member: MemberSession;
+  onSubscribe: () => void;
+  onLogout: () => void;
+}) {
+  return (
+    <div className="rounded-[var(--radius)] bg-[var(--surface)] p-5">
+      <p className="flex items-center gap-2 font-bold text-[var(--text)]">
+        <CheckCircle2 className="h-5 w-5 text-[var(--accent)]" /> Masuk sebagai {member.name}
+      </p>
+      <p className="mt-1 text-sm text-[var(--dim)]">WhatsApp {member.whatsapp}</p>
+      {member.status === "active" && (
+        <p className="mt-3 flex items-center gap-2 text-sm text-[var(--text)]">
+          <CalendarClock className="h-4 w-4 text-[var(--gold)]" />
+          Langganan aktif
+          {member.expiresAt ? ` sampai ${formatDate(member.expiresAt)}` : ""}
+          {member.daysLeft != null ? ` · sisa ${member.daysLeft} hari` : ""}. Semua episode
+          terbuka untukmu.
+        </p>
+      )}
+      {member.status === "pending" && (
+        <div className="mt-3 rounded-[var(--radius)] border border-[var(--gold)] p-3">
+          <p className="text-sm font-bold text-[var(--text)]">Menunggu persetujuan admin</p>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+            Pesananmu sudah tercatat. Kalau belum membayar, selesaikan pembayaran{" "}
+            {SUBSCRIPTION_PRICE_LABEL} dan konfirmasi lewat WhatsApp di halaman Langganan. Episode
+            di luar episode 1–2 terbuka begitu admin menyetujui pembayaranmu.
+          </p>
+          <button
+            type="button"
+            onClick={onSubscribe}
+            className="mt-3 min-h-10 rounded-full bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
+          >
+            Ke halaman langganan
+          </button>
+        </div>
+      )}
+      {member.status === "expired" && (
+        <div className="mt-3">
+          <p className="text-sm leading-relaxed text-[var(--dim)]">
+            Langgananmu sudah berakhir. Perpanjang lagi {SUBSCRIPTION_PRICE_LABEL}/bulan untuk
+            membuka semua episode.
+          </p>
+          <button
+            type="button"
+            onClick={onSubscribe}
+            className="mt-3 min-h-10 rounded-full bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
+          >
+            Perpanjang langganan
+          </button>
+        </div>
+      )}
+      {member.status === "none" && (
+        <div className="mt-3">
+          <p className="text-sm leading-relaxed text-[var(--dim)]">
+            Belum ada langganan untuk nomor ini.
+          </p>
+          <button
+            type="button"
+            onClick={onSubscribe}
+            className="mt-3 min-h-10 rounded-full bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
+          >
+            Langganan {SUBSCRIPTION_PRICE_LABEL}/bulan
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={onLogout}
+        className="mt-4 flex min-h-10 items-center gap-2 rounded-full border border-[var(--border)] px-4 text-sm font-bold text-[var(--text)]"
+      >
+        <LogOut className="h-4 w-4" /> Keluar
+      </button>
+    </div>
+  );
+}
+
+function LoginView({
+  member,
+  onLoggedIn,
+  onSubscribe,
+  onLogout,
+}: {
+  member: MemberSession | undefined;
+  onLoggedIn: (token: string) => void;
+  onSubscribe: () => void;
+  onLogout: () => void;
+}) {
+  const [whatsapp, setWhatsapp] = useState("");
+  const [name, setName] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
+
+  const login = useMutation({
+    mutationFn: async () =>
+      api.loginMember({
+        whatsapp: whatsapp.trim(),
+        name: name.trim() ? name.trim() : undefined,
+      }),
+    onSuccess: (data) => {
+      if (data.status === "none" || !data.token) {
+        setNotFound(true);
+        return;
+      }
+      setNotFound(false);
+      onLoggedIn(data.token);
+    },
+    onError: () => setFormError("Gagal masuk. Periksa koneksi lalu coba lagi."),
+  });
+
+  return (
+    <div className="mx-auto max-w-md px-4 pb-6 pt-5">
+      <h1 className="flex items-center gap-2 text-2xl font-extrabold text-[var(--text)]">
+        <LogIn className="h-6 w-6 text-[var(--accent)]" /> Masuk Member
+      </h1>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+        Masuk dengan nomor WhatsApp yang kamu pakai saat berlangganan. Akses menonton mengikuti
+        status langganan nomor tersebut.
+      </p>
+
+      {member?.loggedIn ? (
+        <div className="mt-4">
+          <MemberStatusCard member={member} onSubscribe={onSubscribe} onLogout={onLogout} />
+        </div>
+      ) : (
+        <form
+          className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (whatsapp.trim().length < 8) {
+              setFormError("Isi nomor WhatsApp yang benar.");
+              return;
+            }
+            setFormError(null);
+            setNotFound(false);
+            login.mutate();
+          }}
+        >
+          <label htmlFor="login-wa" className="block text-sm font-semibold text-[var(--text)]">
+            Nomor WhatsApp
+          </label>
+          <input
+            id="login-wa"
+            {...FIELDS.loginMember.whatsapp}
+            value={whatsapp}
+            onChange={(e) => setWhatsapp(e.target.value)}
+            placeholder="08xxxxxxxxxx"
+            inputMode="tel"
+            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)] placeholder:text-[var(--dim)]"
+          />
+          <label htmlFor="login-name" className="mt-3 block text-sm font-semibold text-[var(--text)]">
+            Nama <span className="font-normal text-[var(--dim)]">(sesuai nama saat berlangganan)</span>
+          </label>
+          <input
+            id="login-name"
+            {...FIELDS.loginMember.name}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Nama kamu"
+            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)] placeholder:text-[var(--dim)]"
+          />
+          {formError && <p className="mt-2 text-sm text-[var(--accent)]">{formError}</p>}
+          {notFound && (
+            <div className="mt-3 rounded-[var(--radius)] border border-[var(--gold)] p-3">
+              <p className="text-sm leading-relaxed text-[var(--text)]">
+                Belum ada langganan untuk nomor ini. Yuk langganan dulu —{" "}
+                {SUBSCRIPTION_PRICE_LABEL}/1 bulan, episode 1–2 tetap gratis tanpa langganan.
+              </p>
+              <button
+                type="button"
+                onClick={onSubscribe}
+                className="mt-3 min-h-10 rounded-full bg-[var(--accent)] px-4 text-sm font-bold text-[var(--accent-ink)]"
+              >
+                Ke halaman langganan
+              </button>
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={login.isPending}
+            className="mt-4 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+          >
+            {login.isPending ? "Memeriksa…" : "Masuk"}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Admin: subscription approvals (token-protected)
+// ---------------------------------------------------------------------------
+
+type AdminSubscription = ApiResponse<
+  typeof api,
+  "listSubscriptionsAdmin"
+>["subscriptions"][number];
+
+function AdminView() {
+  const queryClient = useQueryClient();
+  const access = useQuery({
+    queryKey: ["adminAccess"],
+    queryFn: () => api.getAdminAccess({}),
+  });
+  const [tokenInput, setTokenInput] = useState("");
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const setup = useMutation({
+    mutationFn: async () => api.setupAdminToken({ adminToken: tokenInput.trim() }),
+    onSuccess: () => {
+      setAdminToken(tokenInput.trim());
+      setTokenInput("");
+      setFormError(null);
+      void queryClient.invalidateQueries({ queryKey: ["adminAccess"] });
+    },
+    onError: (e) =>
+      setFormError(e instanceof Error ? e.message : "Gagal membuat token admin. Coba lagi."),
+  });
+
+  const list = useQuery({
+    queryKey: ["adminSubscriptions", adminToken],
+    queryFn: () => api.listSubscriptionsAdmin({ adminToken: adminToken ?? "" }),
+    enabled: adminToken != null,
+  });
+
+  const approve = useMutation({
+    mutationFn: async (id: number) =>
+      api.confirmSubscriptionPaid({ id, adminToken: adminToken ?? "" }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["adminSubscriptions"] });
+      void queryClient.invalidateQueries({ queryKey: ["subscription"] });
+      void queryClient.invalidateQueries({ queryKey: ["memberSession"] });
+    },
+    onError: (e) =>
+      setFormError(e instanceof Error ? e.message : "Gagal menyetujui pesanan. Coba lagi."),
+  });
+
+  const subs = list.data?.subscriptions ?? [];
+  const pending = subs.filter((s) => s.state === "pending");
+  const active = subs.filter((s) => s.state === "active");
+  const expired = subs.filter((s) => s.state === "expired");
+
+  const row = (s: AdminSubscription, showApprove: boolean) => (
+    <li
+      key={s.id}
+      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-bold text-[var(--text)]">{s.name}</p>
+          <p className="text-sm tabular-nums text-[var(--dim)]">{s.whatsapp}</p>
+        </div>
+        <p className="shrink-0 font-extrabold text-[var(--text)]">
+          Rp{s.priceIdr.toLocaleString("id-ID")}
+        </p>
+      </div>
+      <dl className="mt-2 space-y-0.5 text-sm text-[var(--dim)]">
+        <div className="flex gap-2">
+          <dt className="shrink-0">Metode:</dt>
+          <dd className="text-[var(--text)]">{s.paymentMethod ?? "—"}</dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className="shrink-0">Pesan:</dt>
+          <dd>{formatDateTime(s.createdAt)}</dd>
+        </div>
+        {s.state === "active" && s.expiresAt && (
+          <div className="flex gap-2">
+            <dt className="shrink-0">Aktif sampai:</dt>
+            <dd>{formatDate(s.expiresAt)}</dd>
+          </div>
+        )}
+      </dl>
+      {showApprove && (
+        <button
+          type="button"
+          disabled={approve.isPending}
+          onClick={() => approve.mutate(s.id)}
+          className="mt-3 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+        >
+          {approve.isPending ? "Menyetujui…" : "Setujui — Aktifkan 30 Hari"}
+        </button>
+      )}
+    </li>
+  );
+
+  return (
+    <div className="mx-auto max-w-md px-4 pb-6 pt-5">
+      <h1 className="flex items-center gap-2 text-2xl font-extrabold text-[var(--text)]">
+        <ShieldCheck className="h-6 w-6 text-[var(--accent)]" /> Admin Langganan
+      </h1>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+        Setujui pesanan pelanggan yang sudah membayar dan mengonfirmasi lewat WhatsApp. Persetujuan
+        mengaktifkan langganan 30 hari untuk nomor tersebut.
+      </p>
+
+      {access.isPending ? (
+        <p className="mt-4 text-sm text-[var(--dim)]">Memeriksa akses admin…</p>
+      ) : adminToken == null ? (
+        <form
+          noValidate
+          className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (access.data?.tokenSet) {
+              if (!tokenInput.trim()) {
+                setFormError("Isi token admin dulu.");
+                return;
+              }
+              setFormError(null);
+              setAdminToken(tokenInput.trim());
+              setTokenInput("");
+            } else {
+              if (tokenInput.trim().length < 8) {
+                setFormError("Token admin minimal 8 karakter.");
+                return;
+              }
+              setup.mutate();
+            }
+          }}
+        >
+          <h2 className="font-bold text-[var(--text)]">
+            {access.data?.tokenSet ? "Masuk dengan token admin" : "Buat token admin pertama"}
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+            {access.data?.tokenSet
+              ? "Halaman ini hanya untuk admin. Pelanggan tidak bisa menyetujui pesanannya sendiri."
+              : "Token ini dipakai setiap kali membuka halaman admin dan menyetujui pesanan. Simpan baik-baik — token tidak pernah ditampilkan lagi."}
+          </p>
+          <label htmlFor="admin-token" className="mt-4 block text-sm font-semibold text-[var(--text)]">
+            Token admin
+          </label>
+          <input
+            id="admin-token"
+            {...FIELDS.listSubscriptionsAdmin.adminToken}
+            type="password"
+            autoComplete="off"
+            value={tokenInput}
+            onChange={(e) => setTokenInput(e.target.value)}
+            placeholder="Token admin"
+            className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)] placeholder:text-[var(--dim)]"
+          />
+          {formError && <p className="mt-2 text-sm text-[var(--accent)]">{formError}</p>}
+          <button
+            type="submit"
+            disabled={setup.isPending}
+            className="mt-4 min-h-11 w-full rounded-full bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
+          >
+            {setup.isPending
+              ? "Menyimpan…"
+              : access.data?.tokenSet
+                ? "Masuk"
+                : "Simpan Token Admin"}
+          </button>
+        </form>
+      ) : (
+        <div className="mt-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-semibold text-[var(--text)]">
+              {pending.length} menunggu · {active.length} aktif
+            </p>
+            <button
+              type="button"
+              onClick={() => setAdminToken(null)}
+              className="flex min-h-9 items-center gap-1.5 rounded-full border border-[var(--border)] px-3 text-xs font-bold text-[var(--text)]"
+            >
+              <LogOut className="h-3.5 w-3.5" /> Kunci lagi
+            </button>
+          </div>
+          {formError && <p className="mt-2 text-sm text-[var(--accent)]">{formError}</p>}
+          {list.isPending ? (
+            <p className="mt-4 text-sm text-[var(--dim)]">Memuat daftar langganan…</p>
+          ) : list.isError ? (
+            <div className="mt-4 rounded-[var(--radius)] border border-[var(--gold)] p-4">
+              <p className="text-sm text-[var(--text)]">
+                Daftar tidak bisa dimuat — token mungkin salah. Kunci lagi lalu masuk dengan token
+                yang benar.
+              </p>
+            </div>
+          ) : subs.length === 0 ? (
+            <p className="mt-4 text-sm text-[var(--dim)]">Belum ada pesanan langganan.</p>
+          ) : (
+            <>
+              <h2 className="mt-5 font-bold text-[var(--text)]">
+                Menunggu Persetujuan ({pending.length})
+              </h2>
+              {pending.length === 0 ? (
+                <p className="mt-2 text-sm text-[var(--dim)]">Tidak ada pesanan yang menunggu.</p>
+              ) : (
+                <ul className="mt-3 space-y-3">{pending.map((s) => row(s, true))}</ul>
+              )}
+              <h2 className="mt-6 font-bold text-[var(--text)]">Sudah Aktif ({active.length})</h2>
+              {active.length === 0 ? (
+                <p className="mt-2 text-sm text-[var(--dim)]">Belum ada langganan aktif.</p>
+              ) : (
+                <ul className="mt-3 space-y-3">{active.map((s) => row(s, false))}</ul>
+              )}
+              {expired.length > 0 && (
+                <>
+                  <h2 className="mt-6 font-bold text-[var(--text)]">
+                    Berakhir ({expired.length})
+                  </h2>
+                  <ul className="mt-3 space-y-3">{expired.map((s) => row(s, false))}</ul>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -3255,7 +3933,13 @@ function SubscribeView({
 // Settings (DramaBuzz key)
 // ---------------------------------------------------------------------------
 
-function SettingsView({ onChanged }: { onChanged: () => void }) {
+function SettingsView({
+  onChanged,
+  onOpenAdmin,
+}: {
+  onChanged: () => void;
+  onOpenAdmin: () => void;
+}) {
   const settings = useQuery({
     queryKey: ["apiSettings"],
     queryFn: () => api.getApiSettings({}),
@@ -3389,6 +4073,23 @@ function SettingsView({ onChanged }: { onChanged: () => void }) {
         {testResult && <p className="mt-3 text-sm text-[var(--dim)]">{testResult}</p>}
       </section>
 
+      <section className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5">
+        <h2 className="flex items-center gap-2 font-bold text-[var(--text)]">
+          <ShieldCheck className="h-5 w-5 text-[var(--gold)]" /> Admin Langganan
+        </h2>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+          Khusus admin: lihat pesanan langganan yang menunggu dan setujui pembayaran yang sudah
+          dikonfirmasi pelanggan lewat WhatsApp.
+        </p>
+        <button
+          type="button"
+          onClick={onOpenAdmin}
+          className="mt-3 min-h-11 w-full rounded-full border border-[var(--border)] font-bold text-[var(--text)]"
+        >
+          Buka Halaman Admin
+        </button>
+      </section>
+
       <section className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5 text-sm leading-relaxed text-[var(--dim)]">
         <h2 className="font-bold text-[var(--text)]">Tentang sumber data</h2>
         <p className="mt-2">
@@ -3459,9 +4160,62 @@ export function App() {
     }
   }, [directory.data, providerList, provider]);
 
+  // Member session: the token lives in localStorage; the member's own
+  // subscription status (checked live by getMemberSession) drives both
+  // the subscribe page and the playback gate.
+  const [memberToken, setMemberToken] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem("aanjutawan-member-token");
+    } catch {
+      return null;
+    }
+  });
+  const member = useQuery({
+    queryKey: ["memberSession", memberToken],
+    queryFn: () => api.getMemberSession({ token: memberToken ?? "" }),
+    enabled: memberToken != null,
+  });
+  // A stored token the server no longer knows is dropped so the UI falls
+  // back to the logged-out state instead of retrying it forever.
+  useEffect(() => {
+    if (memberToken && member.data && !member.data.loggedIn) {
+      setMemberToken(null);
+      try {
+        localStorage.removeItem("aanjutawan-member-token");
+      } catch {
+        // storage unavailable
+      }
+    }
+  }, [memberToken, member.data]);
+
+  const handleLoggedIn = (token: string) => {
+    setMemberToken(token);
+    try {
+      localStorage.setItem("aanjutawan-member-token", token);
+    } catch {
+      // storage unavailable; the session lasts for this visit only
+    }
+    queryClient.invalidateQueries({ queryKey: ["memberSession"] });
+    queryClient.invalidateQueries({ queryKey: ["subscription"] });
+    queryClient.invalidateQueries({ queryKey: ["episodes"] });
+    queryClient.invalidateQueries({ queryKey: ["play"] });
+  };
+  const handleLogout = () => {
+    if (memberToken) void api.logoutMember({ token: memberToken }).catch(() => {});
+    setMemberToken(null);
+    try {
+      localStorage.removeItem("aanjutawan-member-token");
+    } catch {
+      // storage unavailable
+    }
+    queryClient.invalidateQueries({ queryKey: ["subscription"] });
+    queryClient.invalidateQueries({ queryKey: ["episodes"] });
+    queryClient.invalidateQueries({ queryKey: ["play"] });
+  };
+
   const subscription = useQuery({
-    queryKey: ["subscription"],
-    queryFn: () => api.getSubscription({}),
+    queryKey: ["subscription", memberToken ?? ""],
+    queryFn: () => api.getSubscription({ memberToken: memberToken ?? undefined }),
   });
   const subscribed = subscription.data?.state === "active";
 
@@ -3469,6 +4223,7 @@ export function App() {
     queryClient.invalidateQueries({ queryKey: ["apiSettings"] });
     queryClient.invalidateQueries({ queryKey: ["providers"] });
     queryClient.invalidateQueries({ queryKey: ["subscription"] });
+    queryClient.invalidateQueries({ queryKey: ["memberSession"] });
     queryClient.invalidateQueries({ queryKey: ["home"] });
     queryClient.invalidateQueries({ queryKey: ["highlights"] });
     queryClient.invalidateQueries({ queryKey: ["browse"] });
@@ -3513,6 +4268,8 @@ export function App() {
   };
   const goSubscribe = () => setView({ name: "subscribe" });
   const goSettings = () => setView({ name: "settings" });
+  const goLogin = () => setView({ name: "login" });
+  const goAdmin = () => setView({ name: "admin" });
 
   const navTab = (v: View["name"]): View["name"] =>
     v === "detail" || v === "watch" || v === "genre" ? "home" : v;
@@ -3570,6 +4327,24 @@ export function App() {
           </button>
           <button
             type="button"
+            onClick={goLogin}
+            aria-label={
+              member.data?.loggedIn
+                ? `Member: ${member.data.name ?? "masuk"}`
+                : "Masuk member"
+            }
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--text)]"
+          >
+            {member.data?.loggedIn ? (
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-extrabold text-[var(--accent-ink)]">
+                {(member.data.name ?? "M").slice(0, 1).toUpperCase()}
+              </span>
+            ) : (
+              <LogIn className="h-5 w-5" />
+            )}
+          </button>
+          <button
+            type="button"
             onClick={goSettings}
             aria-label="Pengaturan API"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--text)]"
@@ -3583,7 +4358,7 @@ export function App() {
             onClick={goSubscribe}
             className="block w-full bg-[var(--gold)] px-4 py-2 text-center text-sm font-bold text-black"
           >
-            Langgananmu menunggu pembayaran — ketuk untuk menyelesaikan
+            Langgananmu belum aktif — ketuk untuk membayar & konfirmasi
           </button>
         )}
       </header>
@@ -3634,14 +4409,27 @@ export function App() {
           <SubscribeView
             subscription={subscription.data}
             onChanged={() => queryClient.invalidateQueries({ queryKey: ["subscription"] })}
+            onOpenLogin={goLogin}
           />
         )}
-        {view.name === "settings" && <SettingsView onChanged={refreshAll} />}
+        {view.name === "login" && (
+          <LoginView
+            member={member.data}
+            onLoggedIn={handleLoggedIn}
+            onSubscribe={goSubscribe}
+            onLogout={handleLogout}
+          />
+        )}
+        {view.name === "admin" && <AdminView />}
+        {view.name === "settings" && (
+          <SettingsView onChanged={refreshAll} onOpenAdmin={goAdmin} />
+        )}
         {view.name === "detail" && (
           <DetailView
             provider={view.provider}
             dramaId={view.dramaId}
             fallback={view.fallback}
+            memberToken={memberToken}
             onBack={goHome}
             onWatch={(episode) =>
               openWatch(
@@ -3675,6 +4463,7 @@ export function App() {
             title={view.title}
             cover={view.cover}
             episode={view.episode}
+            memberToken={memberToken}
             onBack={() =>
               setView({
                 name: "detail",

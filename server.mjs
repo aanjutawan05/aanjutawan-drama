@@ -14,9 +14,14 @@
 //   * Seeds DRAMA_BUZZ_API_KEY into settings (key "dracin_api_key") at startup
 //     ONLY when the DB has no key yet. The key is never written to any file
 //     other than the app's own app.db, and never logged.
-//   * Gates the sensitive actions (saveApiKey, removeApiKey,
-//     confirmSubscriptionPaid) behind the x-admin-token header, which must
-//     equal ADMIN_TOKEN. Without a matching token they return 403.
+//   * Gates the sensitive actions (saveApiKey, removeApiKey) behind the
+//     x-admin-token header, which must equal ADMIN_TOKEN. Without a
+//     matching token they return 403.
+//     confirmSubscriptionPaid / listSubscriptionsAdmin are NOT gated here:
+//     since v22 they validate the DB-stored admin token themselves
+//     (setupAdminToken, arg `adminToken`), and the browser client never
+//     sends the x-admin-token header — gating them here would 403 every
+//     legitimate approval from the Admin page.
 //   * Puts the bundled static ffmpeg/ffprobe on PATH so privileged.ts can
 //     spawn bare "ffmpeg"/"ffprobe" (it calls them by plain name, via spawn
 //     and via `sh -c`). FFMPEG_PATH (dir, or the ffmpeg binary itself)
@@ -70,10 +75,14 @@ const NODE_ENV = process.env.NODE_ENV || "development";
 
 // Actions that must never run without the admin token. In Muse these sat
 // behind daemon auth; standalone they would otherwise be public.
+// NOTE (v22): confirmSubscriptionPaid is deliberately NOT in this set —
+// the action itself now requires the DB-stored admin token (arg
+// `adminToken`, checked by requireAdmin in actions.ts), and the browser
+// client never sends the x-admin-token header, so gating it here would
+// reject every approval from the Admin page with 403.
 const ADMIN_ACTIONS = new Set([
   "saveApiKey",
   "removeApiKey",
-  "confirmSubscriptionPaid",
 ]);
 
 function log(...args) {
@@ -192,10 +201,18 @@ async function migrateIfNeeded() {
     for (const f of files) await runMigrationFile(f);
   } else if (!(await tableExists("catalog_cache"))) {
     await runMigrationFile("0003_add_catalog_cache_table.sql");
+    if (!(await tableExists("member_sessions"))) {
+      await runMigrationFile("0004_payment_method_member_sessions.sql");
+    }
+  } else if (!(await tableExists("member_sessions"))) {
+    // v22: adds subscriptions.payment_method + the member_sessions table.
+    // Existing DBs (deployed at v21) must get it on restart, otherwise
+    // startSubscription / loginMember fail with SQL errors.
+    await runMigrationFile("0004_payment_method_member_sessions.sql");
   } else {
     log("migrations: schema already present, nothing to run");
   }
-  for (const t of ["settings", "subscriptions", "favorites", "history", "catalog_cache"]) {
+  for (const t of ["settings", "subscriptions", "favorites", "history", "catalog_cache", "member_sessions"]) {
     if (!(await tableExists(t))) throw new Error(`migration incomplete: table ${t} missing`);
   }
 }

@@ -9,7 +9,7 @@ Live: [drama.aanjutawan.pro](https://drama.aanjutawan.pro)
 - **Katalog lengkap per provider** (tab Jelajahi) dengan pagination Load More dan jumlah judul.
 - **Kategori per provider** dan **pencarian lintas provider** sekaligus.
 - **Pemutar HLS** (hls.js) dengan pemilih kualitas, subtitle Indonesia, dan tombol **unduhan** video.
-- **Langganan Rp25.000 / 1 bulan** untuk semua drama; episode 1–2 gratis sebagai preview, episode berikutnya terkunci sampai langganan aktif.
+- **Langganan Rp35.000 / 1 bulan** untuk semua drama; episode 1–2 gratis sebagai preview, episode berikutnya terkunci sampai langganan aktif.
 - Proxy media lewat server sendiri, jadi tidak ada kartu izin per-host di browser.
 - Cache katalog 15 menit dengan fallback data terakhir saat API lambat.
 

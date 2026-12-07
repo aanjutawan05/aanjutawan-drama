@@ -16,6 +16,10 @@ export const subscriptions = sqliteTable("subscriptions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
   whatsapp: text("whatsapp").notNull(),
+  // How the customer says they paid (QRIS, Bank BCA, Gopay, …), chosen on
+  // the subscribe form; null for orders created before payment methods
+  // were recorded. Shown on the admin approval page.
+  paymentMethod: text("payment_method"),
   priceIdr: integer("price_idr").notNull(),
   status: text("status", { enum: ["pending", "active"] })
     .notNull()
@@ -25,6 +29,19 @@ export const subscriptions = sqliteTable("subscriptions", {
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
+});
+
+// Member login sessions. A member logs in with the WhatsApp number used
+// at subscription time (matched against the subscriptions table); the
+// server issues an opaque token and the member's playback access follows
+// THAT number's subscription status (pending members stay locked until
+// the admin approves). The token is the only credential — it is never
+// derived from the number itself.
+export const memberSessions = sqliteTable("member_sessions", {
+  token: text("token").primaryKey(),
+  whatsapp: text("whatsapp").notNull(),
+  name: text("name").notNull(),
+  createdAt: integer("created_at").notNull(), // epoch ms
 });
 
 export const favorites = sqliteTable("favorites", {

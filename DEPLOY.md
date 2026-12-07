@@ -1,6 +1,6 @@
 # Deploy "aanjutawan drama" ke Hostinger (drama.aanjutawan.pro)
 
-Paket ini = build v21 yang sudah jadi + adapter `server.mjs`. **Tidak ada
+Paket ini = build v22 yang sudah jadi + adapter `server.mjs`. **Tidak ada
 langkah build.** Yang dibutuhkan di server: Node.js 20, `npm install`,
 env var, dan startup file `server.mjs`.
 
@@ -22,7 +22,7 @@ env var, dan startup file `server.mjs`.
      contoh: `/home/u877205344/drama.aanjutawan.pro`).
    - **Startup file: `server.mjs`**
    - **Application mode: production**
-3. Upload `aanjutawan-drama-hostinger-v21.zip` lewat **File Manager** ke
+3. Upload `aanjutawan-drama-hostinger-v22.zip` lewat **File Manager** ke
    folder aplikasi, lalu **Extract** di sana. Pastikan hasil ekstrak
    langsung berisi `server.mjs`, `package.json`, `client/`, `server/`,
    `drizzle/`, `vendor/` di root folder aplikasi (bukan di dalam
@@ -53,7 +53,7 @@ pernah menulis nilai ini di file/chat/laporan):
 | `DRAMA_BUZZ_API_KEY` | Kunci DramaBuzz (tanpa spasi). Di-seed ke `app.db` bila DB kosong. |
 | `STORAGE_DIR` | Path absolut folder data, contoh `/home/u877205344/drama.aanjutawan.pro/data` (sesuaikan username/path dari hPanel). |
 | `FFMPEG_PATH` | `./vendor/ffmpeg` (relatif terhadap folder aplikasi; sudah termasuk di paket). |
-| `ADMIN_TOKEN` | String acak panjang (32+ karakter). Dipakai untuk header `x-admin-token` pada aksi admin. |
+| `ADMIN_TOKEN` | String acak panjang (32+ karakter). Dipakai untuk header `x-admin-token` pada aksi `saveApiKey` / `removeApiKey`. BUKAN token halaman Admin (lihat catatan di bawah). |
 | `NODE_ENV` | `production` |
 | `TMPDIR` | Opsional, contoh `/home/u877205344/drama.aanjutawan.pro/tmp`. Bila kosong, memakai `/tmp`. |
 | `PORT` | **Diisi otomatis oleh Hostinger** — jangan isi manual. |
@@ -65,15 +65,21 @@ Catatan:
 - `STORAGE_DIR` harus writable oleh proses Node. Folder `data/` dibuat
   otomatis saat startup (DB + blobs mulai kosong; media disiapkan ulang
   on-demand).
-- `ADMIN_TOKEN` wajib: tanpa itu, `saveApiKey` / `removeApiKey` /
-  `confirmSubscriptionPaid` selalu 403 (sengaja).
+- `ADMIN_TOKEN` wajib: tanpa itu, `saveApiKey` / `removeApiKey` selalu
+  403 (sengaja).
+- **Token admin halaman Admin (v22) BERBEDA dari `ADMIN_TOKEN` di atas:**
+  dibuat sekali lewat form setup di situs (Pengaturan → Admin
+  Langganan), tersimpan di `app.db` (settings key `admin_token`), dan
+  dipakai untuk melihat daftar langganan + menyetujui pesanan. Token
+  ini tidak ada di env var dan tidak pernah ditampilkan lagi setelah
+  dibuat — simpan baik-baik.
 
 ### 4. Start / restart
 
 1. Pastikan **Startup file** = `server.mjs`.
 2. Klik **Restart** (atau **Start**) pada aplikasi Node.js di hPanel.
 3. Tunggu sampai log menampilkan `ready`. Log startup yang benar:
-   - `loaded 29 actions from server/dist/actions.js`
+   - `loaded 35 actions from server/dist/actions.js`
    - `loaded 8 privileged handlers (in-process)`
    - `ffmpeg dir on PATH: .../vendor/ffmpeg`
    - `DramaBuzz key: seeded into app.db from DRAMA_BUZZ_API_KEY env var`
@@ -86,7 +92,7 @@ Catatan:
 
 1. `https://drama.aanjutawan.pro/` membuka halaman (judul "aanjutawan drama").
 2. `https://drama.aanjutawan.pro/healthz` menampilkan JSON
-   (`ok: true`, `actions: 29`, `keyConfigured: true`,
+   (`ok: true`, `actions: 35`, `keyConfigured: true`,
    `adminTokenConfigured: true`, `ffmpegDir` terisi).
 3. Home feed + tab Jelajahi + cari "cinta" memuat (DramaBox, FlexTV,
    NetShort, ShortMax).
@@ -96,13 +102,19 @@ Catatan:
    kunci provider (perilaku yang diharapkan, bukan bug).
 6. Putar FlexTV "Dibuang Sang Alpha, Jadi Ratu Naga" Ep. 1 jalan.
 7. Download MP4 (DramaBox) dan HLS (FlexTV) menghasilkan file.
-8. Langganan Rp25.000: daftar → status pending → aktif; episode 1–2 gratis,
-   episode 3+ terkunci sebelum langganan.
-   - Konfirmasi pembayaran (aksi admin) hanya lewat request dengan header
-     `x-admin-token: <ADMIN_TOKEN>`, contoh:
-     `curl -X POST https://drama.aanjutawan.pro/actions -H 'content-type: application/json' -H 'x-admin-token: <ADMIN_TOKEN>' -d '{"action":"confirmSubscriptionPaid","args":{}}'`
-   - Tanpa token, request yang sama harus mengembalikan 403.
-9. Cek keamanan: `POST /actions` `saveApiKey` tanpa token → 403.
+8. Langganan Rp35.000: daftar → pilih metode bayar (QRIS/bank/e-wallet)
+   → bayar → konfirmasi via WhatsApp → admin menyetujui di halaman
+   Admin (Pengaturan → Admin Langganan) → status aktif 30 hari; episode
+   1–2 gratis, episode 3+ terkunci sebelum langganan.
+   - Persetujuan memakai token admin halaman Admin (dibuat lewat form
+     setup saat pertama membuka halaman Admin), BUKAN header
+     `x-admin-token` env. Tanpa token admin yang benar, penyetujuan
+     ditolak dengan pesan "Token admin salah.".
+   - Login member memakai nomor WhatsApp langganan; yang masih pending
+     tetap terkunci sampai disetujui.
+9. Cek keamanan: `POST /actions` `saveApiKey` tanpa header
+   `x-admin-token` → 403; `confirmSubscriptionPaid` tanpa token admin
+   halaman Admin → ditolak.
 10. Restart aplikasi hPanel → situs kembali normal; blob yang sudah jadi
     tetap terputar; prepare yang terpotong dimulai ulang dengan benar.
 11. Cek kuota disk & NPROC setelah 24 jam pemakaian; catat laju tumbuh
@@ -144,6 +156,8 @@ Lalu di hPanel arahkan aplikasi Node.js subdomain `drama.aanjutawan.pro`
 ke folder hasil clone ini, startup file `server.mjs`, dan isi Environment
 Variables seperti Opsi A langkah 3. Update berikutnya: `git pull` +
 restart aplikasi (tidak perlu rebuild — `dist/` sudah jadi di repo).
+Migrasi DB baru (mis. `0004` di v22) diterapkan otomatis saat startup —
+restart wajib agar migrasi jalan sebelum kode baru dipakai.
 
 > `vendor/ffmpeg/` **tidak ada di repo GitHub** (150 MB, di luar repo agar
 > clone tetap ringan). Untuk Opsi B, unduh ffmpeg statis terpisah dan letakkan

@@ -1,0 +1,347 @@
+{
+  "format": "hatch-space-privileged-contracts-v1",
+  "contracts": [
+    {
+      "name": "mediaJobAppend",
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          },
+          "chunkBase64": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "jobId",
+          "chunkBase64"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "received": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "received"
+        ],
+        "additionalProperties": false
+      },
+      "capabilities": [],
+      "timeout_ms": 60000,
+      "contract_hash": "8a6b88bdbee781606e288a6f1ea02749a61afc61cbd0138641b5a719743ece90"
+    },
+    {
+      "name": "mediaJobFinalizeCopy",
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "outputBytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "outputBytes"
+        ],
+        "additionalProperties": false
+      },
+      "capabilities": [],
+      "timeout_ms": 60000,
+      "contract_hash": "a5a551f8a7a063a96346f30f5c0548855e108e93d61e704b671166ce8273e56e"
+    },
+    {
+      "name": "mediaJobFinish",
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "capabilities": [],
+      "timeout_ms": 60000,
+      "contract_hash": "c8e07ac20008a56cddd71ecafacf50947a86bd4e7594aa5f6f15f3db11bd92af"
+    },
+    {
+      "name": "mediaJobPlaylistStart",
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          },
+          "playlistUrl": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 3000
+          }
+        },
+        "required": [
+          "jobId",
+          "playlistUrl"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "const": "running"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "capabilities": [],
+      "timeout_ms": 60000,
+      "contract_hash": "4ad5cb5c76e7450d11f0b22d652a042e7e713116647b5b079e10ad21cc6af63f"
+    },
+    {
+      "name": "mediaJobProcessStart",
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          },
+          "keyHex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "jobId",
+          "keyHex",
+          "expectedBytes"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "done",
+              "running"
+            ]
+          },
+          "videoCodec": {
+            "type": "string"
+          },
+          "decrypted": {
+            "type": "boolean"
+          },
+          "transcoded": {
+            "type": "boolean"
+          },
+          "outputBytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "state",
+          "videoCodec",
+          "decrypted",
+          "transcoded",
+          "outputBytes"
+        ],
+        "additionalProperties": false
+      },
+      "capabilities": [],
+      "timeout_ms": 60000,
+      "contract_hash": "7ea7aaedbfdea0cbf80e36de1df77cc2fc5b6715e50abeda3ec8ef83e01749cf"
+    },
+    {
+      "name": "mediaJobRead",
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3145728
+          }
+        },
+        "required": [
+          "jobId",
+          "offset",
+          "length"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "chunkBase64": {
+            "type": "string"
+          },
+          "eof": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chunkBase64",
+          "eof"
+        ],
+        "additionalProperties": false
+      },
+      "capabilities": [],
+      "timeout_ms": 60000,
+      "contract_hash": "c5c764ad115a38fd70a7b1c38e9ad9cd96458f983d0ec6ba2429e1b41cad0181"
+    },
+    {
+      "name": "mediaJobStart",
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "additionalProperties": false
+      },
+      "capabilities": [],
+      "timeout_ms": 60000,
+      "contract_hash": "51a2f1138857ae3661f632153f9c872091622651fb04a1dfbdb3c9c7b611fb18"
+    },
+    {
+      "name": "mediaJobStatus",
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "done",
+              "running",
+              "error",
+              "missing"
+            ]
+          },
+          "outputBytes": {
+            "type": "number"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "outputBytes",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "capabilities": [],
+      "timeout_ms": 60000,
+      "contract_hash": "db72b3ab13e2dc950fa1df63406393972315cba43b4d309b9aa79faea4e6968b"
+    }
+  ]
+}

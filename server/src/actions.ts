@@ -92,7 +92,7 @@ import * as schema from "./schema";
 import { Privileged } from "@space/privileged";
 
 const STATUS_BASE = "https://api.dramabuzz.sbs";
-const SUBSCRIPTION_PRICE_IDR = 25000;
+const SUBSCRIPTION_PRICE_IDR = 35000;
 const SUBSCRIPTION_DAYS = 30;
 const FREE_PREVIEW_EPISODES = 2;
 // A browser-like UA: the goodbos.online hosts sit behind Cloudflare, which
@@ -1938,6 +1938,7 @@ const subscriptionView = z.object({
   state: z.enum(["none", "pending", "active", "expired"]),
   name: z.string().nullable(),
   whatsapp: z.string().nullable(),
+  paymentMethod: z.string().nullable(),
   priceIdr: z.number(),
   startsAt: z.string().nullable(),
   expiresAt: z.string().nullable(),
@@ -1946,19 +1947,15 @@ const subscriptionView = z.object({
 
 type SubscriptionView = z.infer<typeof subscriptionView>;
 
-async function currentSubscription(ctx: Ctx): Promise<SubscriptionView> {
-  const db = ctx.db<typeof schema>();
-  const rows = await db
-    .select()
-    .from(schema.subscriptions)
-    .orderBy(desc(schema.subscriptions.id))
-    .limit(1);
-  const row = rows[0];
+type SubscriptionRow = typeof schema.subscriptions.$inferSelect;
+
+function subscriptionRowView(row: SubscriptionRow | undefined): SubscriptionView {
   if (!row) {
     return {
       state: "none",
       name: null,
       whatsapp: null,
+      paymentMethod: null,
       priceIdr: SUBSCRIPTION_PRICE_IDR,
       startsAt: null,
       expiresAt: null,
@@ -1979,6 +1976,7 @@ async function currentSubscription(ctx: Ctx): Promise<SubscriptionView> {
     state,
     name: row.name,
     whatsapp: row.whatsapp,
+    paymentMethod: row.paymentMethod ?? null,
     priceIdr: row.priceIdr,
     startsAt: row.startsAt ? row.startsAt.toISOString() : null,
     expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
@@ -1986,9 +1984,99 @@ async function currentSubscription(ctx: Ctx): Promise<SubscriptionView> {
   };
 }
 
-async function hasActiveSubscription(ctx: Ctx): Promise<boolean> {
+async function currentSubscription(ctx: Ctx): Promise<SubscriptionView> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.subscriptions)
+    .orderBy(desc(schema.subscriptions.id))
+    .limit(1);
+  return subscriptionRowView(rows[0]);
+}
+
+// ---------------------------------------------------------------------------
+// Member login + admin approval helpers
+// ---------------------------------------------------------------------------
+
+// WhatsApp numbers are typed by customers in local form (08…) and stored
+// as typed; matching always compares the canonical international form so
+// "0812…" and "+62 812…" are the same member.
+function normalizeWhatsapp(raw: string): string {
+  let digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("0")) digits = `62${digits.slice(1)}`;
+  return digits;
+}
+
+async function latestSubscriptionForWhatsapp(
+  ctx: Ctx,
+  normalizedWhatsapp: string,
+): Promise<SubscriptionRow | undefined> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.subscriptions)
+    .orderBy(desc(schema.subscriptions.id));
+  return rows.find(
+    (r) => normalizeWhatsapp(r.whatsapp) === normalizedWhatsapp,
+  );
+}
+
+async function memberWhatsappForToken(
+  ctx: Ctx,
+  token: string,
+): Promise<string | null> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.memberSessions)
+    .where(eq(schema.memberSessions.token, token))
+    .limit(1);
+  const row = rows[0];
+  return row ? normalizeWhatsapp(row.whatsapp) : null;
+}
+
+// Playback gate. With a member token, access follows THAT member's own
+// subscription (a pending member stays locked even if another order is
+// active). Without a token it keeps the previous device-level behavior:
+// the latest subscription overall decides.
+async function hasActiveSubscription(
+  ctx: Ctx,
+  memberToken?: string | null,
+): Promise<boolean> {
+  if (memberToken) {
+    const wa = await memberWhatsappForToken(ctx, memberToken);
+    if (!wa) return false;
+    const row = await latestSubscriptionForWhatsapp(ctx, wa);
+    return subscriptionRowView(row).state === "active";
+  }
   const sub = await currentSubscription(ctx);
   return sub.state === "active";
+}
+
+// The admin token lives in the settings table (same pattern as the
+// DramaBuzz key): set once from the admin page, never returned to any
+// client. Approval actions compare the presented token against it.
+async function getAdminToken(ctx: Ctx): Promise<string | null> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.settings)
+    .where(eq(schema.settings.key, "admin_token"))
+    .limit(1);
+  const value = rows[0]?.value?.trim();
+  return value ? value : null;
+}
+
+async function requireAdmin(ctx: Ctx, presented: string): Promise<void> {
+  const stored = await getAdminToken(ctx);
+  if (!stored) {
+    throw new Error(
+      "Token admin belum diatur. Buka halaman Admin untuk membuat token pertama.",
+    );
+  }
+  if (presented.trim() !== stored) {
+    throw new Error("Token admin salah.");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -6680,6 +6768,9 @@ export const Actions = {
       provider: z.string().min(1).max(40),
       dramaId: z.string().min(1).max(200),
       page: z.number().int().min(1).max(100).default(1),
+      // Logged-in member session: the `subscribed` flag then follows that
+      // member's own subscription status.
+      memberToken: z.string().min(1).max(200).optional(),
     }),
     response: z.object({
       status: catalogStatus,
@@ -6708,7 +6799,7 @@ export const Actions = {
       providerLockMessage: z.string().nullable(),
     }),
     async handler(ctx, args) {
-      const subscribed = await hasActiveSubscription(ctx);
+      const subscribed = await hasActiveSubscription(ctx, args.memberToken);
       const base = {
         totalEpisodes: null as number | null,
         freePreviewEpisodes: FREE_PREVIEW_EPISODES,
@@ -7071,7 +7162,7 @@ export const Actions = {
 
   getPlayUrl: defineAction({
     description:
-      "Resolves the playable stream for one episode server-side, plus the subtitle languages and audio languages the provider offers for it and a downloadable file when one exists. Also opens a media session: the player fetches every stream byte through this server (proxyMediaSegment / prepareMediaFile / prepareNativePlaylist), never from the provider host directly. Episodes past the free preview require an active Rp25.000/month subscription.",
+      "Resolves the playable stream for one episode server-side, plus the subtitle languages and audio languages the provider offers for it and a downloadable file when one exists. Also opens a media session: the player fetches every stream byte through this server (proxyMediaSegment / prepareMediaFile / prepareNativePlaylist), never from the provider host directly. Episodes past the free preview require an active Rp35.000/month subscription.",
     request: z.object({
       provider: z.string().min(1).max(40),
       dramaId: z.string().min(1).max(200),
@@ -7081,6 +7172,9 @@ export const Actions = {
       // with an H.264 alternative (iDrama) use it to serve a
       // rendition the browser can actually play.
       supportsHevc: z.boolean().optional(),
+      // Logged-in member session: playback past the free preview follows
+      // that member's own subscription status.
+      memberToken: z.string().min(1).max(200).optional(),
     }),
     response: z.object({
       status: z.enum(["ok", "not_connected", "api_error", "locked"]),
@@ -7105,12 +7199,12 @@ export const Actions = {
         downloadKind: null,
         mediaSession: null,
       };
-      const subscribed = await hasActiveSubscription(ctx);
+      const subscribed = await hasActiveSubscription(ctx, args.memberToken);
       if (!subscribed && args.episode > FREE_PREVIEW_EPISODES) {
         return {
           status: "locked" as const,
           message:
-            "Episode ini khusus pelanggan. Langganan Rp25.000/bulan untuk nonton semua episode.",
+            "Episode ini khusus pelanggan. Langganan Rp35.000/bulan untuk nonton semua episode.",
           ...empty,
         };
       }
@@ -7156,6 +7250,7 @@ export const Actions = {
       dramaId: z.string().min(1).max(200),
       episode: z.number().int().min(1).max(10000),
       lang: z.string().min(1).max(40),
+      memberToken: z.string().min(1).max(200).optional(),
     }),
     response: z.object({
       status: z.enum(["ok", "not_connected", "api_error", "locked"]),
@@ -7163,12 +7258,12 @@ export const Actions = {
       vtt: z.string().nullable(),
     }),
     async handler(ctx, args) {
-      const subscribed = await hasActiveSubscription(ctx);
+      const subscribed = await hasActiveSubscription(ctx, args.memberToken);
       if (!subscribed && args.episode > FREE_PREVIEW_EPISODES) {
         return {
           status: "locked" as const,
           message:
-            "Subtitle episode ini khusus pelanggan. Langganan Rp25.000/bulan untuk membuka semua episode.",
+            "Subtitle episode ini khusus pelanggan. Langganan Rp35.000/bulan untuk membuka semua episode.",
           vtt: null,
         };
       }
@@ -7219,11 +7314,12 @@ export const Actions = {
 
   getDownloadInfo: defineAction({
     description:
-      "Resolves the downloadable file for one episode server-side and opens a media session for it: prepareMediaFile (direct MP4) or prepareHlsDownload (HLS) then produce the actual file on this server, and the browser downloads it from here. Episodes past the free preview require an active Rp25.000/month subscription.",
+      "Resolves the downloadable file for one episode server-side and opens a media session for it: prepareMediaFile (direct MP4) or prepareHlsDownload (HLS) then produce the actual file on this server, and the browser downloads it from here. Episodes past the free preview require an active Rp35.000/month subscription.",
     request: z.object({
       provider: z.string().min(1).max(40),
       dramaId: z.string().min(1).max(200),
       episode: z.number().int().min(1).max(10000),
+      memberToken: z.string().min(1).max(200).optional(),
     }),
     response: z.object({
       status: z.enum(["ok", "not_connected", "api_error", "locked"]),
@@ -7240,12 +7336,12 @@ export const Actions = {
         streamUrl: null,
         mediaSession: null,
       };
-      const subscribed = await hasActiveSubscription(ctx);
+      const subscribed = await hasActiveSubscription(ctx, args.memberToken);
       if (!subscribed && args.episode > FREE_PREVIEW_EPISODES) {
         return {
           status: "locked" as const,
           message:
-            "Download episode ini khusus pelanggan. Langganan Rp25.000/bulan untuk mengunduh semua episode.",
+            "Download episode ini khusus pelanggan. Langganan Rp35.000/bulan untuk mengunduh semua episode.",
           ...empty,
         };
       }
@@ -7457,20 +7553,30 @@ export const Actions = {
 
   getSubscription: defineAction({
     description:
-      "Returns the current subscription state (none, pending, active with days left, or expired).",
-    request: z.object({}),
+      "Returns the current subscription state (none, pending, active with days left, or expired). With a member token it returns that member's own subscription; without one, the latest order overall.",
+    request: z.object({
+      memberToken: z.string().min(1).max(200).optional(),
+    }),
     response: subscriptionView,
-    async handler(ctx) {
+    async handler(ctx, args) {
+      if (args.memberToken) {
+        const wa = await memberWhatsappForToken(ctx, args.memberToken);
+        if (wa) {
+          const row = await latestSubscriptionForWhatsapp(ctx, wa);
+          return subscriptionRowView(row);
+        }
+      }
       return currentSubscription(ctx);
     },
   }),
 
   startSubscription: defineAction({
     description:
-      "Creates a pending Rp25.000/1-month subscription order with the viewer's name and WhatsApp number, awaiting payment confirmation.",
+      "Creates a pending Rp35.000/1-month subscription order with the viewer's name, WhatsApp number and chosen payment method, awaiting admin approval after payment.",
     request: z.object({
       name: z.string().trim().min(2).max(80),
       whatsapp: z.string().trim().min(8).max(20),
+      paymentMethod: z.string().trim().min(1).max(40).optional(),
     }),
     response: z.object({ ok: z.literal(true), id: z.number() }),
     async handler(ctx, args): Promise<{ ok: true; id: number }> {
@@ -7480,6 +7586,7 @@ export const Actions = {
         .values({
           name: args.name,
           whatsapp: args.whatsapp,
+          paymentMethod: args.paymentMethod ?? null,
           priceIdr: SUBSCRIPTION_PRICE_IDR,
           status: "pending",
         })
@@ -7493,19 +7600,26 @@ export const Actions = {
 
   confirmSubscriptionPaid: defineAction({
     description:
-      "Marks the latest pending subscription as paid and activates it for 30 days (manual WhatsApp payment confirmation flow).",
-    request: z.object({}),
+      "ADMIN ONLY: approves one pending subscription order (by id) after the admin verified the customer's WhatsApp payment confirmation, activating it for 30 days. Requires the admin token; customers cannot approve their own orders.",
+    request: z.object({
+      id: z.number().int().min(1),
+      adminToken: z.string().min(1).max(200),
+    }),
     response: z.object({ ok: z.literal(true) }),
-    async handler(ctx): Promise<{ ok: true }> {
+    async handler(ctx, args): Promise<{ ok: true }> {
+      await requireAdmin(ctx, args.adminToken);
       const db = ctx.db<typeof schema>();
       const rows = await db
         .select()
         .from(schema.subscriptions)
-        .orderBy(desc(schema.subscriptions.id))
+        .where(eq(schema.subscriptions.id, args.id))
         .limit(1);
       const row = rows[0];
-      if (!row || row.status !== "pending") {
-        throw new Error("Tidak ada pesanan langganan yang menunggu pembayaran.");
+      if (!row) {
+        throw new Error("Pesanan langganan tidak ditemukan.");
+      }
+      if (row.status !== "pending") {
+        throw new Error("Pesanan ini sudah tidak menunggu persetujuan.");
       }
       const now = new Date();
       const expires = new Date(now.getTime() + SUBSCRIPTION_DAYS * 86400000);
@@ -7514,6 +7628,204 @@ export const Actions = {
         .set({ status: "active", startsAt: now, expiresAt: expires })
         .where(eq(schema.subscriptions.id, row.id));
       ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  getAdminAccess: defineAction({
+    description:
+      "Reports whether an admin token has been set yet, so the admin page can show the first-time setup form or the token entry form.",
+    request: z.object({}),
+    response: z.object({ tokenSet: z.boolean() }),
+    async handler(ctx) {
+      return { tokenSet: (await getAdminToken(ctx)) != null };
+    },
+  }),
+
+  setupAdminToken: defineAction({
+    description:
+      "Sets the admin token the first time only (stored server-side, never returned). Fails once a token exists.",
+    request: z.object({ adminToken: z.string().trim().min(8).max(200) }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const existing = await getAdminToken(ctx);
+      if (existing) {
+        throw new Error("Token admin sudah diatur dan tidak bisa diganti dari halaman ini.");
+      }
+      const db = ctx.db<typeof schema>();
+      await db
+        .insert(schema.settings)
+        .values({ key: "admin_token", value: args.adminToken })
+        .onConflictDoUpdate({
+          target: schema.settings.key,
+          set: { value: args.adminToken },
+        });
+      return { ok: true };
+    },
+  }),
+
+  listSubscriptionsAdmin: defineAction({
+    description:
+      "ADMIN ONLY: lists every subscription order for the approval page — pending orders first (newest first), then active, then expired. Requires the admin token.",
+    request: z.object({ adminToken: z.string().min(1).max(200) }),
+    response: z.object({
+      subscriptions: z.array(
+        z.object({
+          id: z.number(),
+          name: z.string(),
+          whatsapp: z.string(),
+          paymentMethod: z.string().nullable(),
+          priceIdr: z.number(),
+          state: z.enum(["pending", "active", "expired"]),
+          createdAt: z.string(),
+          startsAt: z.string().nullable(),
+          expiresAt: z.string().nullable(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireAdmin(ctx, args.adminToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.subscriptions)
+        .orderBy(desc(schema.subscriptions.id));
+      const rank = { pending: 0, active: 1, expired: 2 } as const;
+      const items = rows
+        .map((row) => {
+          const view = subscriptionRowView(row);
+          return {
+            id: row.id,
+            name: row.name,
+            whatsapp: row.whatsapp,
+            paymentMethod: row.paymentMethod ?? null,
+            priceIdr: row.priceIdr,
+            state: (view.state === "none" ? "pending" : view.state) as
+              | "pending"
+              | "active"
+              | "expired",
+            createdAt: row.createdAt.toISOString(),
+            startsAt: view.startsAt,
+            expiresAt: view.expiresAt,
+          };
+        })
+        .sort((a, b) => rank[a.state] - rank[b.state] || b.id - a.id);
+      return { subscriptions: items };
+    },
+  }),
+
+  loginMember: defineAction({
+    description:
+      "Member login with the WhatsApp number used at subscription time (name, when given, must match the subscription record). Issues a session token; the returned status is that number's own subscription state — 'none' when no subscription exists for the number.",
+    request: z.object({
+      whatsapp: z.string().trim().min(8).max(20),
+      name: z.string().trim().max(80).optional(),
+    }),
+    response: z.object({
+      status: z.enum(["none", "pending", "active", "expired"]),
+      token: z.string().nullable(),
+      name: z.string().nullable(),
+      whatsapp: z.string().nullable(),
+      expiresAt: z.string().nullable(),
+      daysLeft: z.number().nullable(),
+    }),
+    async handler(ctx, args) {
+      const none = {
+        status: "none" as const,
+        token: null,
+        name: null,
+        whatsapp: null,
+        expiresAt: null,
+        daysLeft: null,
+      };
+      const normalized = normalizeWhatsapp(args.whatsapp);
+      if (normalized.length < 9) return none;
+      const row = await latestSubscriptionForWhatsapp(ctx, normalized);
+      if (!row) return none;
+      // When the member types a name, it must match the subscription
+      // record — a wrong name is reported the same as an unknown number
+      // so the form cannot be used to probe other customers' names.
+      if (
+        args.name &&
+        args.name.trim().toLowerCase() !== row.name.trim().toLowerCase()
+      ) {
+        return none;
+      }
+      const token = `${crypto.randomUUID()}${crypto.randomUUID()}`.replace(
+        /-/g,
+        "",
+      );
+      const db = ctx.db<typeof schema>();
+      await db.insert(schema.memberSessions).values({
+        token,
+        whatsapp: normalized,
+        name: row.name,
+        createdAt: Date.now(),
+      });
+      const view = subscriptionRowView(row);
+      return {
+        status: view.state === "none" ? ("pending" as const) : view.state,
+        token,
+        name: row.name,
+        whatsapp: normalized,
+        expiresAt: view.expiresAt,
+        daysLeft: view.daysLeft,
+      };
+    },
+  }),
+
+  getMemberSession: defineAction({
+    description:
+      "Resolves a member session token to the member and their current subscription status (re-checked live, so an admin approval takes effect without logging in again).",
+    request: z.object({ token: z.string().min(1).max(200) }),
+    response: z.object({
+      loggedIn: z.boolean(),
+      status: z.enum(["none", "pending", "active", "expired"]),
+      name: z.string().nullable(),
+      whatsapp: z.string().nullable(),
+      expiresAt: z.string().nullable(),
+      daysLeft: z.number().nullable(),
+    }),
+    async handler(ctx, args) {
+      const wa = await memberWhatsappForToken(ctx, args.token);
+      if (!wa) {
+        return {
+          loggedIn: false,
+          status: "none" as const,
+          name: null,
+          whatsapp: null,
+          expiresAt: null,
+          daysLeft: null,
+        };
+      }
+      const db = ctx.db<typeof schema>();
+      const sessions = await db
+        .select()
+        .from(schema.memberSessions)
+        .where(eq(schema.memberSessions.token, args.token))
+        .limit(1);
+      const row = await latestSubscriptionForWhatsapp(ctx, wa);
+      const view = subscriptionRowView(row);
+      return {
+        loggedIn: true,
+        status: view.state,
+        name: sessions[0]?.name ?? view.name,
+        whatsapp: wa,
+        expiresAt: view.expiresAt,
+        daysLeft: view.daysLeft,
+      };
+    },
+  }),
+
+  logoutMember: defineAction({
+    description: "Ends a member session (deletes its token server-side).",
+    request: z.object({ token: z.string().min(1).max(200) }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.memberSessions)
+        .where(eq(schema.memberSessions.token, args.token));
       return { ok: true };
     },
   }),
