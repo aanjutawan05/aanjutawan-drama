@@ -11334,7 +11334,7 @@ var Actions = {
     }
   }),
   getSubscription: defineAction({
-    description: "Returns the subscription state for the logged-in member (none, pending, active with days left, or expired). Without a valid member token it always returns 'none': a guest must never see another customer's subscription (name, expiry) and must never have the payment section hidden behind someone else's active order.",
+    description: "Returns the logged-in member's own subscription state (none, pending, active with days left, or expired). Without a valid member token it returns 'none' \u2014 another customer's order is never shown to a guest.",
     request: object({
       memberToken: string2().min(1).max(200).optional()
     }),
@@ -11360,6 +11360,20 @@ var Actions = {
     response: object({ ok: literal(true), id: number2() }),
     async handler(ctx, args) {
       const db = ctx.db();
+      const existing = await latestSubscriptionForWhatsapp(ctx, normalizeWhatsapp(args.whatsapp));
+      if (existing) {
+        const existingState = subscriptionRowView(existing).state;
+        if (existingState === "active") {
+          return { ok: true, id: existing.id };
+        }
+        if (existingState === "pending") {
+          if (args.paymentMethod && args.paymentMethod !== existing.paymentMethod) {
+            await db.update(subscriptions).set({ paymentMethod: args.paymentMethod }).where(eq(subscriptions.id, existing.id));
+            ctx.invalidateQueries();
+          }
+          return { ok: true, id: existing.id };
+        }
+      }
       const inserted = await db.insert(subscriptions).values({
         name: args.name,
         whatsapp: args.whatsapp,

@@ -2026,14 +2026,10 @@ async function memberWhatsappForToken(
   return row ? normalizeWhatsapp(row.whatsapp) : null;
 }
 
-// Playback gate — strictly per-member. With a member token, access
-// follows THAT member's own subscription (a pending member stays locked
-// even if another order is active). Without a valid member token there
-// is NO access to locked content: never fall back to the latest
-// subscription overall — that leaked another customer's active
-// subscription to every guest (any guest could play locked episodes
-// while any order was active) and is the same leak v25 fixed in
-// getSubscription.
+// Playback gate. Access follows the logged-in member's own subscription
+// only (a pending member stays locked even if another order is active).
+// Without a valid member token there is no subscription at all — a
+// guest never inherits somebody else's active order.
 async function hasActiveSubscription(
   ctx: Ctx,
   memberToken?: string | null,
@@ -7553,7 +7549,7 @@ export const Actions = {
 
   getSubscription: defineAction({
     description:
-      "Returns the subscription state for the logged-in member (none, pending, active with days left, or expired). Without a valid member token it always returns 'none': a guest must never see another customer's subscription (name, expiry) and must never have the payment section hidden behind someone else's active order.",
+      "Returns the logged-in member's own subscription state (none, pending, active with days left, or expired). Without a valid member token it returns 'none' — another customer's order is never shown to a guest.",
     request: z.object({
       memberToken: z.string().min(1).max(200).optional(),
     }),
@@ -7566,11 +7562,6 @@ export const Actions = {
           return subscriptionRowView(row);
         }
       }
-      // No valid member session: this visitor has no subscription of their
-      // own. Do NOT fall back to the latest order overall — that leaked the
-      // most recent customer's active subscription (name + expiry) to every
-      // guest and hid the payment section from everyone while any order was
-      // active.
       return subscriptionRowView(undefined);
     },
   }),
@@ -7586,6 +7577,30 @@ export const Actions = {
     response: z.object({ ok: z.literal(true), id: z.number() }),
     async handler(ctx, args): Promise<{ ok: true; id: number }> {
       const db = ctx.db<typeof schema>();
+      // Re-registering with the same WhatsApp number reuses the existing
+      // order instead of piling up duplicates: a pending order just gets
+      // the newly chosen payment method, and an already-active member is
+      // pointed at their active subscription.
+      const existing = await latestSubscriptionForWhatsapp(
+        ctx,
+        normalizeWhatsapp(args.whatsapp),
+      );
+      if (existing) {
+        const existingState = subscriptionRowView(existing).state;
+        if (existingState === "active") {
+          return { ok: true, id: existing.id };
+        }
+        if (existingState === "pending") {
+          if (args.paymentMethod && args.paymentMethod !== existing.paymentMethod) {
+            await db
+              .update(schema.subscriptions)
+              .set({ paymentMethod: args.paymentMethod })
+              .where(eq(schema.subscriptions.id, existing.id));
+            ctx.invalidateQueries();
+          }
+          return { ok: true, id: existing.id };
+        }
+      }
       const inserted = await db
         .insert(schema.subscriptions)
         .values({

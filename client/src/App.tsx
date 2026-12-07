@@ -219,39 +219,53 @@ function whatsappConfirmUrl(name: string, paymentMethod: string | null): string 
 }
 
 function CopyNumberButton({ number, label }: { number: string; label: string }) {
-  const [copied, setCopied] = useState(false);
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   return (
     <button
       type="button"
       aria-label={`Salin nomor ${label} ${number}`}
       onClick={async () => {
+        let ok = false;
         try {
-          await navigator.clipboard.writeText(number);
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(number);
+            ok = true;
+          }
         } catch {
+          ok = false;
+        }
+        if (!ok) {
+          // Fallback for browsers/iframes where the async clipboard API
+          // is unavailable or denied (older Safari needs the explicit
+          // selection range for the copy command to take effect).
           const ta = document.createElement("textarea");
           ta.value = number;
+          ta.readOnly = true;
           ta.style.position = "fixed";
+          ta.style.top = "0";
           ta.style.opacity = "0";
           document.body.appendChild(ta);
+          ta.focus();
           ta.select();
+          ta.setSelectionRange(0, number.length);
           try {
-            document.execCommand("copy");
+            ok = document.execCommand("copy");
           } catch {
-            // clipboard unavailable; the number stays visible to copy by hand
+            ok = false;
           }
           document.body.removeChild(ta);
         }
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2000);
+        setState(ok ? "copied" : "failed");
+        window.setTimeout(() => setState("idle"), 2500);
       }}
       className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-bold text-[var(--text)]"
     >
-      {copied ? (
+      {state === "copied" ? (
         <Check className="h-3.5 w-3.5 text-emerald-400" />
       ) : (
         <Copy className="h-3.5 w-3.5" />
       )}
-      {copied ? "Tersalin" : "Salin"}
+      {state === "copied" ? "Tersalin" : state === "failed" ? "Salin manual" : "Salin"}
     </button>
   );
 }
@@ -3340,36 +3354,112 @@ function FavoritesView({
 // Subscription
 // ---------------------------------------------------------------------------
 
+function PendingOrderCard({
+  name,
+  whatsapp,
+  paymentMethod,
+  onOpenLogin,
+}: {
+  name: string;
+  whatsapp: string;
+  paymentMethod: string | null;
+  onOpenLogin: () => void;
+}) {
+  return (
+    <>
+      <div className="mt-4 rounded-[var(--radius)] border border-[var(--gold)] bg-[var(--surface)] p-5">
+        <h2 className="font-bold text-[var(--text)]">Pesanan menunggu pembayaran</h2>
+        <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
+          Atas nama {name} ({whatsapp})
+          {paymentMethod ? ` · metode: ${paymentMethod}` : ""}. Bayar{" "}
+          {SUBSCRIPTION_PRICE_LABEL} ke salah satu tujuan pembayaran di bawah ini, lalu
+          konfirmasi ke admin lewat WhatsApp. Setelah admin menyetujui pembayaranmu, langganan
+          aktif selama 30 hari — masuk (login) dengan nomor WhatsApp-mu untuk mulai menonton
+          semua episode.
+        </p>
+        <a
+          href={whatsappConfirmUrl(name, paymentMethod)}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#25d366] font-bold text-black transition-[filter] hover:brightness-105"
+        >
+          <MessageCircle className="h-5 w-5" /> Konfirmasi Pembayaran via WhatsApp
+        </a>
+        <button
+          type="button"
+          onClick={onOpenLogin}
+          className="mt-3 min-h-11 w-full rounded-full border border-[var(--border)] font-bold text-[var(--text)]"
+        >
+          Sudah disetujui admin? Masuk di sini
+        </button>
+      </div>
+      <PaymentMethods />
+    </>
+  );
+}
+
 function SubscribeView({
   subscription,
   onChanged,
   onOpenLogin,
+  onLoggedIn,
 }: {
   subscription: Subscription | undefined;
   onChanged: () => void;
   onOpenLogin: () => void;
+  onLoggedIn: (token: string) => void;
 }) {
   const [name, setName] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("QRIS");
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // The order this visitor just created, kept locally so the payment
+  // instructions + WhatsApp confirmation show immediately even before
+  // the member session below resolves.
+  const [justOrdered, setJustOrdered] = useState<{
+    name: string;
+    whatsapp: string;
+    paymentMethod: string;
+  } | null>(null);
 
   const start = useMutation({
-    mutationFn: async () =>
-      api.startSubscription({
-        name: name.trim(),
-        whatsapp: whatsapp.trim(),
+    mutationFn: async () => {
+      const orderName = name.trim();
+      const orderWhatsapp = whatsapp.trim();
+      await api.startSubscription({
+        name: orderName,
+        whatsapp: orderWhatsapp,
         paymentMethod,
-      }),
-    onSuccess: () => {
+      });
+      // Log the new member straight in with the number they just
+      // registered, so this page (and the playback gate) follows THEIR
+      // order from now on — guests never see anyone else's subscription.
+      let token: string | null = null;
+      try {
+        const login = await api.loginMember({
+          whatsapp: orderWhatsapp,
+          name: orderName,
+        });
+        token = login.token;
+      } catch {
+        token = null;
+      }
+      return { orderName, orderWhatsapp, token };
+    },
+    onSuccess: ({ orderName, orderWhatsapp, token }) => {
       setActionError(null);
+      setJustOrdered({ name: orderName, whatsapp: orderWhatsapp, paymentMethod });
+      if (token) onLoggedIn(token);
       onChanged();
     },
     onError: () => setActionError("Gagal membuat pesanan langganan. Periksa isian lalu coba lagi."),
   });
 
   const state = subscription?.state ?? "none";
+  // A just-created order shows the payment step even if the server-side
+  // state has not caught up yet (or auto-login could not resolve).
+  const showJustOrdered = justOrdered != null && state !== "active" && state !== "pending";
 
   return (
     <div className="mx-auto max-w-md px-4 pb-6 pt-5">
@@ -3412,44 +3502,25 @@ function SubscribeView({
         </div>
       )}
 
-      {state === "pending" && (
-        <>
-          <div className="mt-4 rounded-[var(--radius)] border border-[var(--gold)] bg-[var(--surface)] p-5">
-            <h2 className="font-bold text-[var(--text)]">Pesanan menunggu pembayaran</h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
-              Atas nama {subscription?.name} ({subscription?.whatsapp})
-              {subscription?.paymentMethod
-                ? ` · metode: ${subscription.paymentMethod}`
-                : ""}
-              . Bayar {SUBSCRIPTION_PRICE_LABEL} ke salah satu tujuan pembayaran di bawah ini,
-              lalu konfirmasi ke admin lewat WhatsApp. Setelah admin menyetujui pembayaranmu,
-              langganan aktif selama 30 hari — masuk (login) dengan nomor WhatsApp-mu untuk mulai
-              menonton semua episode.
-            </p>
-            <a
-              href={whatsappConfirmUrl(
-                subscription?.name ?? "",
-                subscription?.paymentMethod ?? null,
-              )}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#25d366] font-bold text-black transition-[filter] hover:brightness-105"
-            >
-              <MessageCircle className="h-5 w-5" /> Konfirmasi Pembayaran via WhatsApp
-            </a>
-            <button
-              type="button"
-              onClick={onOpenLogin}
-              className="mt-3 min-h-11 w-full rounded-full border border-[var(--border)] font-bold text-[var(--text)]"
-            >
-              Sudah disetujui admin? Masuk di sini
-            </button>
-          </div>
-          <PaymentMethods />
-        </>
+      {state === "pending" && subscription && (
+        <PendingOrderCard
+          name={subscription.name ?? ""}
+          whatsapp={subscription.whatsapp ?? ""}
+          paymentMethod={subscription.paymentMethod}
+          onOpenLogin={onOpenLogin}
+        />
       )}
 
-      {(state === "none" || state === "expired") && (
+      {showJustOrdered && justOrdered && (
+        <PendingOrderCard
+          name={justOrdered.name}
+          whatsapp={justOrdered.whatsapp}
+          paymentMethod={justOrdered.paymentMethod}
+          onOpenLogin={onOpenLogin}
+        />
+      )}
+
+      {(state === "none" || state === "expired") && !showJustOrdered && (
         <form
           className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
           onSubmit={(e) => {
@@ -3467,7 +3538,7 @@ function SubscribeView({
           }}
         >
           <h2 className="font-bold text-[var(--text)]">
-            {state === "expired" ? "Langganan berakhir — perpanjang lagi" : "Mulai langganan"}
+            {state === "expired" ? "Langganan berakhir — perpanjang lagi" : "Daftar langganan"}
           </h2>
           <label htmlFor="sub-name" className="mt-4 block text-sm font-semibold text-[var(--text)]">
             Nama
@@ -3514,17 +3585,24 @@ function SubscribeView({
             disabled={start.isPending}
             className="mt-4 min-h-11 btn-primary w-full rounded-xl bg-[var(--accent)] font-bold text-[var(--accent-ink)] disabled:opacity-50"
           >
-            {start.isPending ? "Membuat pesanan…" : "Buat Pesanan Langganan"}
+            {start.isPending ? "Membuat pesanan…" : "Daftar & Lanjut Bayar"}
           </button>
           <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">
             Setelah pesanan dibuat, bayar {SUBSCRIPTION_PRICE_LABEL} ke metode pembayaran pilihanmu
             di bawah ini, lalu konfirmasi lewat WhatsApp. Admin menyetujui pembayaranmu dan
             langganan aktif 30 hari sejak disetujui.
           </p>
+          <button
+            type="button"
+            onClick={onOpenLogin}
+            className="mt-3 min-h-11 w-full rounded-full border border-[var(--border)] font-bold text-[var(--text)]"
+          >
+            Sudah pernah daftar? Masuk di sini
+          </button>
         </form>
       )}
 
-      {(state === "none" || state === "expired") && <PaymentMethods />}
+      {(state === "none" || state === "expired") && !showJustOrdered && <PaymentMethods />}
 
       {actionError && <p className="mt-3 text-sm font-medium text-red-400">{actionError}</p>}
     </div>
@@ -4581,6 +4659,7 @@ export function App() {
             subscription={subscription.data}
             onChanged={() => queryClient.invalidateQueries({ queryKey: ["subscription"] })}
             onOpenLogin={goLogin}
+            onLoggedIn={handleLoggedIn}
           />
         )}
         {view.name === "login" && (
