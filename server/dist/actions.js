@@ -11341,7 +11341,7 @@ var Actions = {
     }
   }),
   getSubscription: defineAction({
-    description: "Returns the current subscription state (none, pending, active with days left, or expired). With a member token it returns that member's own subscription; without one, the latest order overall.",
+    description: "Returns the subscription state for the logged-in member (none, pending, active with days left, or expired). Without a valid member token it always returns 'none': a guest must never see another customer's subscription (name, expiry) and must never have the payment section hidden behind someone else's active order.",
     request: object({
       memberToken: string2().min(1).max(200).optional()
     }),
@@ -11354,7 +11354,7 @@ var Actions = {
           return subscriptionRowView(row);
         }
       }
-      return currentSubscription(ctx);
+      return subscriptionRowView(undefined);
     }
   }),
   startSubscription: defineAction({

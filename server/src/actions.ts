@@ -7562,7 +7562,7 @@ export const Actions = {
 
   getSubscription: defineAction({
     description:
-      "Returns the current subscription state (none, pending, active with days left, or expired). With a member token it returns that member's own subscription; without one, the latest order overall.",
+      "Returns the subscription state for the logged-in member (none, pending, active with days left, or expired). Without a valid member token it always returns 'none': a guest must never see another customer's subscription (name, expiry) and must never have the payment section hidden behind someone else's active order.",
     request: z.object({
       memberToken: z.string().min(1).max(200).optional(),
     }),
@@ -7575,7 +7575,12 @@ export const Actions = {
           return subscriptionRowView(row);
         }
       }
-      return currentSubscription(ctx);
+      // No valid member session: this visitor has no subscription of their
+      // own. Do NOT fall back to the latest order overall — that leaked the
+      // most recent customer's active subscription (name + expiry) to every
+      // guest and hid the payment section from everyone while any order was
+      // active.
+      return subscriptionRowView(undefined);
     },
   }),
 
