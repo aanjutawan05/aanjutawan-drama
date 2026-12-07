@@ -1985,16 +1985,6 @@ function subscriptionRowView(row: SubscriptionRow | undefined): SubscriptionView
   };
 }
 
-async function currentSubscription(ctx: Ctx): Promise<SubscriptionView> {
-  const db = ctx.db<typeof schema>();
-  const rows = await db
-    .select()
-    .from(schema.subscriptions)
-    .orderBy(desc(schema.subscriptions.id))
-    .limit(1);
-  return subscriptionRowView(rows[0]);
-}
-
 // ---------------------------------------------------------------------------
 // Member login + admin approval helpers
 // ---------------------------------------------------------------------------
@@ -2036,22 +2026,23 @@ async function memberWhatsappForToken(
   return row ? normalizeWhatsapp(row.whatsapp) : null;
 }
 
-// Playback gate. With a member token, access follows THAT member's own
-// subscription (a pending member stays locked even if another order is
-// active). Without a token it keeps the previous device-level behavior:
-// the latest subscription overall decides.
+// Playback gate — strictly per-member. With a member token, access
+// follows THAT member's own subscription (a pending member stays locked
+// even if another order is active). Without a valid member token there
+// is NO access to locked content: never fall back to the latest
+// subscription overall — that leaked another customer's active
+// subscription to every guest (any guest could play locked episodes
+// while any order was active) and is the same leak v25 fixed in
+// getSubscription.
 async function hasActiveSubscription(
   ctx: Ctx,
   memberToken?: string | null,
 ): Promise<boolean> {
-  if (memberToken) {
-    const wa = await memberWhatsappForToken(ctx, memberToken);
-    if (!wa) return false;
-    const row = await latestSubscriptionForWhatsapp(ctx, wa);
-    return subscriptionRowView(row).state === "active";
-  }
-  const sub = await currentSubscription(ctx);
-  return sub.state === "active";
+  if (!memberToken) return false;
+  const wa = await memberWhatsappForToken(ctx, memberToken);
+  if (!wa) return false;
+  const row = await latestSubscriptionForWhatsapp(ctx, wa);
+  return subscriptionRowView(row).state === "active";
 }
 
 // The admin token lives in the settings table (same pattern as the

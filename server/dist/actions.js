@@ -7330,11 +7330,6 @@ function subscriptionRowView(row) {
     daysLeft
   };
 }
-async function currentSubscription(ctx) {
-  const db = ctx.db();
-  const rows = await db.select().from(subscriptions).orderBy(desc(subscriptions.id)).limit(1);
-  return subscriptionRowView(rows[0]);
-}
 function normalizeWhatsapp(raw) {
   let digits = raw.replace(/\D/g, "");
   if (digits.startsWith("0"))
@@ -7353,15 +7348,13 @@ async function memberWhatsappForToken(ctx, token) {
   return row ? normalizeWhatsapp(row.whatsapp) : null;
 }
 async function hasActiveSubscription(ctx, memberToken) {
-  if (memberToken) {
-    const wa = await memberWhatsappForToken(ctx, memberToken);
-    if (!wa)
-      return false;
-    const row = await latestSubscriptionForWhatsapp(ctx, wa);
-    return subscriptionRowView(row).state === "active";
-  }
-  const sub = await currentSubscription(ctx);
-  return sub.state === "active";
+  if (!memberToken)
+    return false;
+  const wa = await memberWhatsappForToken(ctx, memberToken);
+  if (!wa)
+    return false;
+  const row = await latestSubscriptionForWhatsapp(ctx, wa);
+  return subscriptionRowView(row).state === "active";
 }
 async function getAdminToken(ctx) {
   const db = ctx.db();
