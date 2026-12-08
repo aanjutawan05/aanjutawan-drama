@@ -6365,6 +6365,37 @@ var searchAllResponse = searchAllPayload.extend({
   stale: boolean2(),
   cachedAt: number2().nullable()
 });
+var themedPayload = object({
+  status: catalogStatus,
+  message: string2().nullable(),
+  collections: array(object({
+    key: string2(),
+    title: string2(),
+    items: array(dramaItem)
+  }))
+});
+var themedResponse = themedPayload.extend({
+  stale: boolean2(),
+  cachedAt: number2().nullable()
+});
+var recommendationsPayload = object({
+  status: catalogStatus,
+  message: string2().nullable(),
+  items: array(dramaItem),
+  basedOn: array(string2())
+});
+var recommendationsResponse = recommendationsPayload.extend({
+  stale: boolean2(),
+  cachedAt: number2().nullable()
+});
+var alternateProvider = object({
+  provider: string2(),
+  name: string2(),
+  dramaId: string2(),
+  title: string2(),
+  cover: string2().nullable(),
+  episodes: number2().nullable()
+});
 var directoryCache = null;
 var DIRECTORY_TTL_MS = 15 * 60 * 1000;
 async function getApiKey(ctx) {
@@ -7511,7 +7542,7 @@ async function findRapidTvListRecord(ctx, r, dramaId) {
   }
   return null;
 }
-var IDRAMA_LOCK_MESSAGE = "Episode ini terkunci di provider \u2014 butuh koin iDrama untuk membukanya. Akun DramaBuzz tidak punya hak unlock di iDrama, jadi hanya Episode 1 yang bisa diputar dari provider ini; langganan situs ini tidak membuka kunci provider.";
+var IDRAMA_LOCK_MESSAGE = "Di iDrama, judul ini hanya bisa ditonton Episode 1-nya di sini. Episode berikutnya terkunci dari sananya dan tidak terbuka dengan langganan.";
 var IDRAMA_SECURITY_ERROR = "\u7528\u6237\u5B89\u5168\u53C2\u6570\u9519\u8BEF";
 async function idramaFetch(ctx, r, path, opts = {}) {
   const attempts = opts.fast ? 2 : 3;
@@ -7920,7 +7951,7 @@ async function fetchEpisodeMedia(ctx, r, dramaId, episode, opts) {
     return {
       ok: false,
       kind: "api_error",
-      message: episode === 1 ? "Video judul ini belum bisa diambil dari server RapidTV. Coba lagi nanti, atau pilih judul/provider lain." : "RapidTV hanya menyediakan satu video per judul \u2014 video judul di daftar episode judul ini. Servernya tidak menyediakan video per episode, jadi episode ini tidak bisa diputar dari RapidTV."
+      message: episode === 1 ? "Episode 1 judul ini belum bisa diambil dari RapidTV. Coba lagi nanti, atau tonton judul yang sama di FunDrama." : "Di RapidTV judul ini hanya ada Episode 1-nya. Untuk episode berikutnya, tonton judul yang sama di FunDrama."
     };
   }
   if (r.family === "shortswave") {
@@ -9717,6 +9748,127 @@ async function fetchBrowsePageLive(ctx, provider, page) {
   const meta = pageMeta(result.data);
   return done(items, meta.hasMore ?? true, meta.total);
 }
+var HOME_THEMES = [
+  {
+    key: "ceo-dingin",
+    title: "CEO Dingin",
+    words: ["ceo"],
+    keywords: ["CEO Dingin", "Istri CEO"]
+  },
+  {
+    key: "balas-dendam",
+    title: "Balas Dendam",
+    words: ["dendam", "revenge"],
+    keywords: ["Balas Dendam", "Dendam"]
+  },
+  {
+    key: "reinkarnasi",
+    title: "Reinkarnasi",
+    words: [
+      "reinkarnasi",
+      "terlahir kembali",
+      "lahir kembali",
+      "reborn",
+      "reincarnat"
+    ],
+    keywords: ["Terlahir Kembali", "Reinkarnasi"]
+  },
+  {
+    key: "pernikahan-kontrak",
+    title: "Pernikahan Kontrak",
+    words: ["kontrak", "contract"],
+    keywords: ["Istri Kontrak", "Pernikahan Kontrak"]
+  }
+];
+function itemMatchesWords(item, words) {
+  const hay = `${item.title} ${item.genre ?? ""}`.toLowerCase();
+  return words.some((w) => hay.includes(w));
+}
+function dedupeItems(items) {
+  const seen = new Set;
+  const out = [];
+  for (const item of items) {
+    const key = `${item.provider}:${item.id}`;
+    if (seen.has(key))
+      continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+async function fetchBrowsePool(ctx, provider, pages) {
+  const results = await Promise.all(Array.from({ length: pages }, (_, i) => withCatalogCache(ctx, `browse:${provider.toLowerCase()}:${i + 1}`, false, () => fetchBrowsePageLive(ctx, provider, i + 1)).catch(() => null)));
+  const items = [];
+  for (const page of results) {
+    if (page && page.status === "ok")
+      items.push(...page.items);
+  }
+  return dedupeItems(items);
+}
+async function searchFiltered(ctx, r, keyword, words) {
+  try {
+    const result = await fetchSearch(ctx, r, keyword, 1, {
+      timeoutMs: 15000,
+      maxRetries: 0,
+      fast: true
+    });
+    if (!result.ok)
+      return [];
+    return toDramaList(result.data, r.info.slug).filter((item) => itemMatchesWords(item, words));
+  } catch {
+    return [];
+  }
+}
+function normalizeTitle(title) {
+  return title.toLowerCase().replace(/\(sulih suara\)/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+async function findAlternateByTitle(ctx, title, excludeSlug, cacheKey) {
+  const hit = await readCatalogCache(ctx, cacheKey);
+  if (hit && Date.now() - hit.at < CATALOG_CACHE_TTL_MS) {
+    return hit.data.alternate;
+  }
+  const candidates = [
+    "dramabox",
+    "melolo",
+    "netshort",
+    "fundrama",
+    "shortmax",
+    "reelshort",
+    "flextv",
+    "pinedrama"
+  ].filter((slug) => slug !== excludeSlug);
+  const wanted = normalizeTitle(title);
+  let found = null;
+  await Promise.all(candidates.map(async (slug) => {
+    if (found)
+      return;
+    try {
+      const r = await resolveAdapter(ctx, slug);
+      if ("error" in r)
+        return;
+      const result = await fetchSearch(ctx, r, title, 1, {
+        timeoutMs: 12000,
+        maxRetries: 0,
+        fast: true
+      });
+      if (!result.ok)
+        return;
+      const match = toDramaList(result.data, slug).find((item) => normalizeTitle(item.title) === wanted && (item.episodes == null || item.episodes > 1));
+      if (match && !found) {
+        found = {
+          provider: slug,
+          name: r.info.name,
+          dramaId: match.id,
+          title: match.title,
+          cover: match.cover,
+          episodes: match.episodes
+        };
+      }
+    } catch {}
+  }));
+  await writeCatalogCache(ctx, cacheKey, { status: "ok", alternate: found });
+  return found;
+}
 var Actions = {
   getApiSettings: defineAction({
     description: "ADMIN ONLY: reports whether a DramaBuzz key is connected (masked preview only) for the API settings section of the admin page. Requires the admin token.",
@@ -10174,6 +10326,136 @@ var Actions = {
     response: listResponse,
     async handler(ctx, args) {
       return withCatalogCache(ctx, `highlights:${args.provider.toLowerCase()}`, args.forceRefresh, () => fetchHighlightsLive(ctx, args.provider));
+    }
+  }),
+  getThemedCollections: defineAction({
+    description: "Returns the home Koleksi Bertema rails (CEO Dingin, Balas Dendam, Reinkarnasi, Pernikahan Kontrak) for one provider: real titles matched on the provider's own genre tags (first catalog pages) plus title-word searches filtered to the theme, through the 15-minute server catalog cache with stale fallback.",
+    request: object({
+      provider: string2().min(1).max(40),
+      forceRefresh: boolean2().default(false)
+    }),
+    response: themedResponse,
+    async handler(ctx, args) {
+      const live = async () => {
+        const r = await resolveAdapter(ctx, args.provider);
+        if ("error" in r) {
+          return { status: "api_error", message: r.error, collections: [] };
+        }
+        const [pool, ...searches] = await Promise.all([
+          fetchBrowsePool(ctx, r.info.slug, 3),
+          ...HOME_THEMES.flatMap((theme) => theme.keywords.map((keyword) => searchFiltered(ctx, r, keyword, theme.words)))
+        ]);
+        const collections = HOME_THEMES.map((theme, tIdx) => {
+          const fromPool = pool.filter((item) => itemMatchesWords(item, theme.words));
+          const fromSearch = searches.slice(tIdx * 2, tIdx * 2 + 2).flat();
+          return {
+            key: theme.key,
+            title: theme.title,
+            items: dedupeItems([...fromSearch, ...fromPool]).slice(0, 12)
+          };
+        });
+        if (collections.every((c) => c.items.length === 0)) {
+          return {
+            status: "api_error",
+            message: `Koleksi bertema belum tersedia dari ${r.info.name} saat ini.`,
+            collections: []
+          };
+        }
+        return { status: "ok", message: null, collections };
+      };
+      return withCatalogCache(ctx, `themed:${args.provider.toLowerCase()}`, args.forceRefresh, live);
+    }
+  }),
+  getRecommendations: defineAction({
+    description: "Returns Rekomendasi Untukmu for one provider: titles matched to the story themes in the viewer's own watch history and favorites (basedOn names the seed titles used); empty items with empty basedOn when nothing has been watched or favorited yet. Through the 15-minute server catalog cache keyed by the seed set, with stale fallback.",
+    request: object({
+      provider: string2().min(1).max(40),
+      forceRefresh: boolean2().default(false)
+    }),
+    response: recommendationsResponse,
+    async handler(ctx, args) {
+      const db = ctx.db();
+      const [historyRows, favoriteRows] = await Promise.all([
+        db.select().from(history).orderBy(desc(history.updatedAt)).limit(8),
+        db.select().from(favorites).orderBy(desc(favorites.id)).limit(8)
+      ]);
+      const seeds = [
+        ...historyRows.map((h) => ({
+          provider: h.provider,
+          dramaId: h.dramaId,
+          title: h.title
+        })),
+        ...favoriteRows.map((f) => ({
+          provider: f.provider,
+          dramaId: f.dramaId,
+          title: f.title
+        }))
+      ];
+      if (seeds.length === 0) {
+        return {
+          status: "ok",
+          message: null,
+          items: [],
+          basedOn: [],
+          stale: false,
+          cachedAt: null
+        };
+      }
+      const themeWords = [
+        { word: "ceo", keyword: "Istri CEO", count: 0 },
+        { word: "dendam", keyword: "Balas Dendam", count: 0 },
+        { word: "kontrak", keyword: "Istri Kontrak", count: 0 },
+        { word: "reinkarnasi", keyword: "Reinkarnasi", count: 0 },
+        { word: "terlahir kembali", keyword: "Terlahir Kembali", count: 0 },
+        { word: "istri", keyword: "Istriku", count: 0 },
+        { word: "suami", keyword: "Suamiku", count: 0 },
+        { word: "cinta", keyword: "Cinta Terlarang", count: 0 },
+        { word: "nikah", keyword: "Nikah Kontrak", count: 0 },
+        { word: "mafia", keyword: "Mafia", count: 0 },
+        { word: "raja", keyword: "Raja Naga", count: 0 },
+        { word: "putri", keyword: "Putri", count: 0 },
+        { word: "bos", keyword: "Bos Besar", count: 0 },
+        { word: "kaya", keyword: "Orang Kaya", count: 0 },
+        { word: "hamil", keyword: "Hamil", count: 0 },
+        { word: "cerai", keyword: "Diceraikan", count: 0 }
+      ];
+      for (const seed of seeds) {
+        const t = seed.title.toLowerCase();
+        for (const tw of themeWords) {
+          if (t.includes(tw.word))
+            tw.count += 1;
+        }
+      }
+      const topWords = themeWords.filter((tw) => tw.count > 0).sort((a, b) => b.count - a.count).slice(0, 3);
+      const basedOn = [...new Set(seeds.map((s) => s.title))].slice(0, 3);
+      const seedKeys = new Set(seeds.map((s) => `${s.provider}:${s.dramaId}`));
+      const seedTitles = new Set(seeds.map((s) => normalizeTitle(s.title)));
+      const signature = await sha256Hex(seeds.map((s) => `${s.provider}:${s.dramaId}`).join("|"));
+      const live = async () => {
+        const r = await resolveAdapter(ctx, args.provider);
+        if ("error" in r) {
+          return {
+            status: "api_error",
+            message: r.error,
+            items: [],
+            basedOn
+          };
+        }
+        if (topWords.length === 0) {
+          return { status: "ok", message: null, items: [], basedOn };
+        }
+        const words = topWords.map((tw) => tw.word);
+        const [pool, ...searches] = await Promise.all([
+          fetchBrowsePool(ctx, r.info.slug, 4),
+          ...topWords.map((tw) => searchFiltered(ctx, r, tw.keyword, [tw.word]))
+        ]);
+        const scored = dedupeItems([...searches.flat(), ...pool]).filter((item) => !seedKeys.has(`${item.provider}:${item.id}`) && !seedTitles.has(normalizeTitle(item.title)) && itemMatchesWords(item, words)).map((item) => ({
+          item,
+          score: words.filter((w) => itemMatchesWords(item, [w])).length
+        })).sort((a, b) => b.score - a.score || (b.item.rating ?? 0) - (a.item.rating ?? 0)).slice(0, 12).map((s) => s.item);
+        return { status: "ok", message: null, items: scored, basedOn };
+      };
+      return withCatalogCache(ctx, `reco:${args.provider.toLowerCase()}:${signature.slice(0, 16)}`, args.forceRefresh, live);
     }
   }),
   searchDramas: defineAction({
@@ -10729,7 +11011,8 @@ var Actions = {
       subscribed: boolean2(),
       note: string2().nullable(),
       providerLockedFrom: number2().nullable(),
-      providerLockMessage: string2().nullable()
+      providerLockMessage: string2().nullable(),
+      alternateProvider: alternateProvider.nullable()
     }),
     async handler(ctx, args) {
       const subscribed = await hasActiveSubscription(ctx, args.memberToken);
@@ -10739,7 +11022,8 @@ var Actions = {
         subscribed,
         note: null,
         providerLockedFrom: null,
-        providerLockMessage: null
+        providerLockMessage: null,
+        alternateProvider: null
       };
       const r = await resolveAdapter(ctx, args.provider);
       if ("error" in r) {
@@ -10780,6 +11064,7 @@ var Actions = {
           duration: i === 0 && ep1Seconds != null && ep1Seconds > 0 ? `${Math.floor(ep1Seconds / 60)}:${String(Math.floor(ep1Seconds % 60)).padStart(2, "0")}` : null,
           locked: i >= 1
         }));
+        const alternate = await findAlternateByTitle(ctx, mapped.title, r.info.slug, `alternate:idrama:${args.dramaId}`);
         return {
           status: "ok",
           message: null,
@@ -10789,7 +11074,8 @@ var Actions = {
           subscribed,
           note: null,
           providerLockedFrom: 2,
-          providerLockMessage: IDRAMA_LOCK_MESSAGE
+          providerLockMessage: IDRAMA_LOCK_MESSAGE,
+          alternateProvider: alternate
         };
       } else if (BESPOKE_FAMILIES.has(r.family)) {
         const episodePaths = {
@@ -10845,15 +11131,36 @@ var Actions = {
             };
           }
           const mapped = anyItemToDrama(record, r.info.slug);
-          const claimed = mapped?.episodes ?? null;
           const secs = video.durationSeconds;
+          let alternate = null;
+          try {
+            const alt = await resolveAdapter(ctx, "fundrama");
+            if (!("error" in alt)) {
+              const epsRes = await buzzFetch(ctx, mediaBase(alt), `/api/fundrama/drama/${id}/episodes?lang=id`, "code", { timeoutMs: 12000, maxRetries: 0 });
+              if (epsRes.ok) {
+                const count = parseEpisodes(epsRes.data).length;
+                if (count > 1) {
+                  alternate = {
+                    provider: "fundrama",
+                    name: alt.info.name,
+                    dramaId: args.dramaId,
+                    title: mapped?.title ?? args.dramaId,
+                    cover: mapped?.cover ?? null,
+                    episodes: count
+                  };
+                }
+              }
+            }
+          } catch {
+            alternate = null;
+          }
           return {
             status: "ok",
             message: null,
             episodes: [
               {
                 number: 1,
-                title: "Video judul",
+                title: "Episode 1",
                 thumbnail: mapped?.cover ?? null,
                 duration: secs != null && secs > 0 ? `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}` : null,
                 locked: false
@@ -10864,7 +11171,8 @@ var Actions = {
             subscribed,
             providerLockedFrom: null,
             providerLockMessage: null,
-            note: "RapidTV hanya menyediakan satu video per judul, dan video itu tampil di sini sebagai video judul." + (claimed != null && claimed > 1 ? ` Katalog RapidTV mencantumkan ${claimed} episode untuk judul ini, tetapi servernya tidak menyediakan video per episode \u2014 dan video yang tersedia ini belum terkonfirmasi sebagai Episode 1 (bisa jadi cuplikan).` : " Server RapidTV tidak menyediakan video per episode, dan video ini belum terkonfirmasi sebagai Episode 1 (bisa jadi cuplikan).")
+            alternateProvider: alternate,
+            note: alternate ? `Di RapidTV, judul ini hanya bisa ditonton Episode 1-nya saja. Mau lanjut sampai tamat? Tonton judul yang sama di ${alternate.name} \u2014 di sana episodenya lengkap (${alternate.episodes} episode).` : "Di RapidTV, judul ini hanya bisa ditonton Episode 1-nya saja."
           };
         } else {
           let count = null;
@@ -10916,7 +11224,8 @@ var Actions = {
             subscribed,
             note: null,
             providerLockedFrom: null,
-            providerLockMessage: null
+            providerLockMessage: null,
+            alternateProvider: null
           };
         }
       } else {
@@ -10973,7 +11282,8 @@ var Actions = {
           subscribed,
           note: null,
           providerLockedFrom: null,
-          providerLockMessage: null
+          providerLockMessage: null,
+          alternateProvider: null
         };
       }
       let episodes = parseEpisodes(result.data).map((e) => ({
@@ -11006,7 +11316,8 @@ var Actions = {
         subscribed,
         note: null,
         providerLockedFrom: null,
-        providerLockMessage: null
+        providerLockMessage: null,
+        alternateProvider: null
       };
     }
   }),

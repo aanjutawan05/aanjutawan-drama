@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
 keepPreviousData,
 useMutation,
@@ -26,10 +26,12 @@ Clock,
 Copy,
 Crown,
 Download,
+Flame,
 Gauge,
 History as HistoryIcon,
 Home,
 KeyRound,
+Layers,
 LayoutGrid,
 Loader2,
 Lock,
@@ -42,6 +44,7 @@ QrCode,
 RefreshCw,
 Search,
 ShieldCheck,
+Sparkles,
 Star,
 Trash2,
 Volume2,
@@ -704,17 +707,22 @@ function PosterCard({
   item,
   onOpen,
   width = "w-32 sm:w-36",
+  badge,
+  actionLabel,
 }: {
   item: DramaItem;
   onOpen: (item: DramaItem) => void;
   width?: string;
+  // Small label pinned to the poster's bottom-left (KHUSUS MEMBER, BARU).
+  badge?: string;
+  actionLabel?: string;
 }) {
   return (
     <button
       type="button"
       onClick={() => onOpen(item)}
       className={`poster-card group ${width} shrink-0 text-left`}
-      aria-label={`Lihat detail ${item.title}`}
+      aria-label={actionLabel ?? `Lihat detail ${item.title}`}
     >
       <span className="poster-frame relative block overflow-hidden rounded-xl border border-white/5 bg-[var(--surface)]">
         <CoverImg
@@ -733,6 +741,11 @@ function PosterCard({
             <Play className="ml-0.5 h-5 w-5 fill-current" />
           </span>
         </span>
+        {badge && (
+          <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-md bg-[var(--gold)] px-1.5 py-0.5 text-[10px] font-extrabold tracking-wide text-black">
+            {badge}
+          </span>
+        )}
       </span>
       <p className="mt-2 line-clamp-2 text-sm font-semibold leading-snug text-[var(--text)]">
         {item.title}
@@ -763,6 +776,120 @@ function PosterGrid({
         />
       ))}
     </div>
+  );
+}
+
+// Top 10 ranking card: oversized outlined rank number behind the poster,
+// Netflix-style, so the daily order reads at a glance.
+function RankedCard({
+  item,
+  rank,
+  onOpen,
+}: {
+  item: DramaItem;
+  rank: number;
+  onOpen: (item: DramaItem) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(item)}
+      className="poster-card group flex shrink-0 items-end text-left"
+      aria-label={`Peringkat ${rank}: lihat detail ${item.title}`}
+    >
+      <span
+        aria-hidden
+        className="relative z-0 -mr-3 select-none text-[5.5rem] font-extrabold leading-[0.8] text-transparent sm:text-[6.5rem]"
+        style={{ WebkitTextStroke: "3px var(--accent-soft)" }}
+      >
+        {rank}
+      </span>
+      <span className="relative z-10 w-28 sm:w-32">
+        <span className="poster-frame relative block overflow-hidden rounded-xl border border-white/5 bg-[var(--surface)]">
+          <CoverImg
+            src={item.cover}
+            title={item.title}
+            className="aspect-[2/3] w-full"
+          />
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+            <span className="btn-primary flex h-11 w-11 items-center justify-center rounded-full text-white">
+              <Play className="ml-0.5 h-5 w-5 fill-current" />
+            </span>
+          </span>
+        </span>
+        <span className="mt-2 line-clamp-2 block text-sm font-semibold leading-snug text-[var(--text)]">
+          {item.title}
+        </span>
+        {item.episodes != null && (
+          <span className="mt-0.5 block text-xs text-[var(--dim)]">
+            {item.episodes} eps
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+// One home menu rail: heading (+ optional subtitle/icon) and a swipeable
+// poster row. Used by the five home menus added 2026-12-08.
+function HomeRail({
+  title,
+  subtitle,
+  icon,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  icon?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="mt-9">
+      <div className="px-4 sm:px-6">
+        <h2 className="flex items-center gap-2 text-lg font-bold text-[var(--text)] sm:text-xl">
+          {icon}
+          {title}
+        </h2>
+        {subtitle && (
+          <p className="mt-0.5 text-sm text-[var(--dim)]">{subtitle}</p>
+        )}
+      </div>
+      <div className="rail-scroll mt-3.5 flex gap-3.5 overflow-x-auto px-4 pb-1 sm:px-6">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+type AlternateProvider = NonNullable<
+  ApiResponse<typeof api, "getEpisodes">["alternateProvider"]
+>;
+
+// "Tonton lengkap di provider lain" — shown when this provider only has
+// part of the drama (RapidTV: Episode 1 only; iDrama: the rest locked
+// at the provider) and the same title is complete elsewhere.
+function AlternateButton({
+  alternate,
+  onOpen,
+}: {
+  alternate: AlternateProvider;
+  onOpen: (alternate: AlternateProvider) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(alternate)}
+      aria-label={`Tonton lengkap di ${alternate.name}${alternate.episodes != null ? `, ${alternate.episodes} episode` : ""}`}
+      className="btn-primary mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-5 font-bold text-[var(--on-accent)] sm:w-auto"
+    >
+      <Play className="h-5 w-5 fill-current" />
+      Tonton Lengkap di {alternate.name}
+      {alternate.episodes != null && (
+        <span className="text-sm font-semibold opacity-90">
+          · {alternate.episodes} episode
+        </span>
+      )}
+    </button>
   );
 }
 
@@ -1068,7 +1195,7 @@ function HomeView({
   provider: string;
   subscribed: boolean;
   onOpen: (item: DramaItem) => void;
-  onWatch: (provider: string, dramaId: string, title: string, cover: string | null, episode: number) => void;
+  onWatch: (provider: string, dramaId: string, title: string, cover: string | null, episode: number, mode?: "episode" | "full") => void;
   onOpenGenre: (genre: string) => void;
   onSubscribe: () => void;
   onBrowse: () => void;
@@ -1096,6 +1223,18 @@ function HomeView({
     queryFn: () => api.listHistory({ limit: 12 }),
   });
   const categories = useProviderCategories(provider);
+  const themed = useQuery({
+    queryKey: ["themed", provider, bust],
+    queryFn: () =>
+      api.getThemedCollections({ provider, forceRefresh: bust > 0 }),
+    placeholderData: keepPreviousData,
+  });
+  const recommendations = useQuery({
+    queryKey: ["recommendations", provider, bust],
+    queryFn: () =>
+      api.getRecommendations({ provider, forceRefresh: bust > 0 }),
+    placeholderData: keepPreviousData,
+  });
 
   const feedOk = feed.data?.status === "ok" ? feed.data : null;
   const hlOk =
@@ -1196,6 +1335,37 @@ function HomeView({
   const hero = sections[0]?.items[0];
   const historyItems = history.data?.history ?? [];
   const totalShown = sections.reduce((n, s) => n + s.items.length, 0);
+  const dedupeHome = (items: DramaItem[]): DramaItem[] => {
+    const seen = new Set<string>();
+    return items.filter((item) => {
+      const key = `${item.provider}-${item.id}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+  const allHomeItems = dedupeHome(sections.flatMap((s) => s.items));
+  // Top 10: the provider's own trending/popular order (highlights list),
+  // topped up from the feed sections when that list is short.
+  const top10 = dedupeHome([...(hlOk?.items ?? []), ...allHomeItems]).slice(0, 10);
+  const baruSection =
+    sections.find((s) => /baru|terbaru|new|rilis|latest/i.test(s.title)) ??
+    sections[1] ??
+    sections[0];
+  const baruItems = (baruSection?.items ?? []).slice(0, 15);
+  // RapidTV (Episode 1 only) and iDrama (rest locked at the provider)
+  // cannot play a drama start-to-finish, so no Film Utuh rail there.
+  const partialProvider = provider === "rapidtv" || provider === "idrama";
+  const filmUtuhPool = allHomeItems.filter(
+    (item) => item.episodes == null || item.episodes >= 10,
+  );
+  const filmUtuhItems = (
+    filmUtuhPool.length > 12 ? filmUtuhPool.slice(5, 17) : filmUtuhPool
+  ).slice(0, 12);
+  const themedCollections =
+    themed.data?.status === "ok" ? themed.data.collections : [];
+  const reco =
+    recommendations.data?.status === "ok" ? recommendations.data : null;
 
   return (
     <div className="pb-6">
@@ -1296,6 +1466,168 @@ function HomeView({
           </div>
         </section>
       )}
+
+
+      {top10.length > 0 && (
+        <HomeRail
+          title="Top 10 Paling Ditonton"
+          subtitle={`Peringkat teratas di ${providerName(provider)} hari ini`}
+          icon={<Flame className="h-5 w-5 text-[var(--gold)]" />}
+        >
+          {top10.map((item, i) => (
+            <RankedCard
+              key={`${item.provider}-${item.id}`}
+              item={item}
+              rank={i + 1}
+              onOpen={onOpen}
+            />
+          ))}
+        </HomeRail>
+      )}
+
+      <section className="mt-9">
+        <div className="px-4 sm:px-6">
+          <h2 className="flex items-center gap-2 text-lg font-bold text-[var(--text)] sm:text-xl">
+            <Layers className="h-5 w-5 text-[var(--accent-soft)]" />
+            Koleksi Bertema
+          </h2>
+          <p className="mt-0.5 text-sm text-[var(--dim)]">
+            Cerita yang paling dicari: CEO dingin, balas dendam, reinkarnasi,
+            dan pernikahan kontrak.
+          </p>
+        </div>
+        {themed.isPending && (
+          <div className="flex items-center gap-2 px-4 py-6 text-[var(--dim)] sm:px-6">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span className="text-sm">Memuat koleksi bertema…</span>
+          </div>
+        )}
+        {themed.data?.status !== "ok" && !themed.isPending && (
+          <p className="px-4 pt-3 text-sm text-[var(--dim)] sm:px-6">
+            {themed.data?.message ??
+              "Koleksi bertema belum bisa dimuat dari provider ini."}
+          </p>
+        )}
+        {themedCollections
+          .filter((c) => c.items.length > 0)
+          .map((collection) => (
+            <div key={collection.key} className="mt-5">
+              <h3 className="px-4 text-base font-bold text-[var(--text)] sm:px-6">
+                {collection.title}
+                <span className="ml-2 text-sm font-semibold text-[var(--dim)]">
+                  {collection.items.length} judul
+                </span>
+              </h3>
+              <div className="rail-scroll mt-3 flex gap-3.5 overflow-x-auto px-4 pb-1 sm:px-6">
+                {collection.items.map((item) => (
+                  <PosterCard
+                    key={`${item.provider}-${item.id}`}
+                    item={item}
+                    onOpen={onOpen}
+                    width="w-28 sm:w-32"
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+      </section>
+
+      {!partialProvider && filmUtuhItems.length > 0 && (
+        <HomeRail
+          title="Film Utuh — Tanpa Episode"
+          subtitle="Nonton dari awal sampai tamat dalam satu putaran, tanpa pilih episode."
+          icon={<Clapperboard className="h-5 w-5 text-[var(--gold)]" />}
+        >
+          {filmUtuhItems.map((item) => (
+            <PosterCard
+              key={`${item.provider}-${item.id}`}
+              item={item}
+              badge="KHUSUS MEMBER"
+              actionLabel={
+                subscribed
+                  ? `Tonton Film Utuh ${item.title} dari awal sampai tamat`
+                  : `Film Utuh ${item.title} khusus member, buka halaman langganan`
+              }
+              onOpen={() =>
+                subscribed
+                  ? onWatch(item.provider, item.id, item.title, item.cover, 1, "full")
+                  : onSubscribe()
+              }
+            />
+          ))}
+        </HomeRail>
+      )}
+
+      {baruItems.length > 0 && (
+        <HomeRail
+          title="Baru Rilis / Update Hari Ini"
+          subtitle={`Judul dan episode terbaru dari ${providerName(provider)}`}
+          icon={<CalendarClock className="h-5 w-5 text-[var(--accent-soft)]" />}
+        >
+          {baruItems.map((item) => (
+            <PosterCard
+              key={`${item.provider}-${item.id}`}
+              item={item}
+              badge="BARU"
+              onOpen={onOpen}
+            />
+          ))}
+        </HomeRail>
+      )}
+
+      <section className="mt-9">
+        <div className="px-4 sm:px-6">
+          <h2 className="flex items-center gap-2 text-lg font-bold text-[var(--text)] sm:text-xl">
+            <Sparkles className="h-5 w-5 text-[var(--gold)]" />
+            Rekomendasi Untukmu
+          </h2>
+          {reco && reco.basedOn.length > 0 && (
+            <p className="mt-0.5 text-sm text-[var(--dim)]">
+              Berdasarkan yang pernah kamu tonton dan favoritkan:{" "}
+              {reco.basedOn.join(", ")}
+            </p>
+          )}
+        </div>
+        {recommendations.isPending && (
+          <div className="flex items-center gap-2 px-4 py-6 text-[var(--dim)] sm:px-6">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span className="text-sm">Menyiapkan rekomendasi untukmu…</span>
+          </div>
+        )}
+        {reco && reco.basedOn.length === 0 && (
+          <div className="mx-4 mt-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:mx-6">
+            <p className="text-sm leading-relaxed text-[var(--dim)]">
+              Belum ada rekomendasi — tonton atau favoritkan drama dulu, nanti
+              saran drama yang mirip seleramu muncul di sini.
+            </p>
+            <button
+              type="button"
+              onClick={onBrowse}
+              className="mt-3 inline-flex min-h-11 items-center gap-2 btn-primary rounded-xl bg-[var(--accent)] px-5 font-bold text-[var(--accent-ink)]"
+            >
+              <LayoutGrid className="h-4 w-4" />
+              Jelajahi Drama
+            </button>
+          </div>
+        )}
+        {reco && reco.basedOn.length > 0 && reco.items.length === 0 && (
+          <p className="px-4 pt-3 text-sm text-[var(--dim)] sm:px-6">
+            Belum ketemu drama mirip di {providerName(provider)} — coba
+            provider lain di bagian atas.
+          </p>
+        )}
+        {reco && reco.items.length > 0 && (
+          <div className="rail-scroll mt-3.5 flex gap-3.5 overflow-x-auto px-4 pb-1 sm:px-6">
+            {reco.items.map((item) => (
+              <PosterCard
+                key={`${item.provider}-${item.id}`}
+                item={item}
+                onOpen={onOpen}
+              />
+            ))}
+          </div>
+        )}
+      </section>
 
       {sections.length > 0 && (
         <div className="mt-8 flex items-center justify-between gap-3 px-4 sm:px-6">
@@ -1852,6 +2184,7 @@ function DetailView({
   onWatch,
   onSubscribe,
   onOpenGenre,
+  onOpenAlternate,
 }: {
   provider: string;
   dramaId: string;
@@ -1865,6 +2198,7 @@ function DetailView({
   onWatch: (episode: number, mode?: "episode" | "full") => void;
   onSubscribe: () => void;
   onOpenGenre: (genre: string) => void;
+  onOpenAlternate: (alternate: AlternateProvider) => void;
 }) {
   const queryClient = useQueryClient();
   const [favError, setFavError] = useState<string | null>(null);
@@ -2044,7 +2378,11 @@ function DetailView({
             <h1 className="max-w-3xl text-2xl font-extrabold leading-tight text-[var(--text)] sm:text-4xl">{drama.title}</h1>
             <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--dim)]">
               <RatingBadge rating={drama.rating} />
-              {drama.episodes != null && <span>{drama.episodes} episode</span>}
+              {singleVideo ? (
+                <span>Episode 1 tersedia di {providerName(provider)}</span>
+              ) : (
+                drama.episodes != null && <span>{drama.episodes} episode</span>
+              )}
               {"year" in drama && drama.year != null && <span>{drama.year}</span>}
               {"status" in drama && drama.status && <span className="capitalize">{drama.status}</span>}
               <span>{providerName(provider)}</span>
@@ -2139,17 +2477,31 @@ function DetailView({
 
         <h2 className="mt-7 text-lg font-bold text-[var(--text)]">
           {eps?.note
-            ? "Video"
+            ? "Episode Tersedia"
             : `Episode${eps?.totalEpisodes != null ? ` (${eps.totalEpisodes})` : ""}`}
         </h2>
         {eps?.note ? (
-          <p className="mt-2 rounded-[var(--radius)] bg-[var(--surface)] p-3 text-sm leading-relaxed text-[var(--dim)]">
-            {eps.note}
-          </p>
+          <div className="mt-2 rounded-[var(--radius)] bg-[var(--surface)] p-3">
+            <p className="text-sm leading-relaxed text-[var(--dim)]">{eps.note}</p>
+            {eps.alternateProvider && (
+              <AlternateButton
+                alternate={eps.alternateProvider}
+                onOpen={onOpenAlternate}
+              />
+            )}
+          </div>
         ) : eps?.providerLockMessage ? (
-          <p className="mt-2 rounded-[var(--radius)] bg-[var(--surface)] p-3 text-sm leading-relaxed text-[var(--dim)]">
-            {eps.providerLockMessage}
-          </p>
+          <div className="mt-2 rounded-[var(--radius)] bg-[var(--surface)] p-3">
+            <p className="text-sm leading-relaxed text-[var(--dim)]">
+              {eps.providerLockMessage}
+            </p>
+            {eps.alternateProvider && (
+              <AlternateButton
+                alternate={eps.alternateProvider}
+                onOpen={onOpenAlternate}
+              />
+            )}
+          </div>
         ) : !subscribed ? (
           <p className="mt-1 text-sm text-[var(--dim)]">
             Episode 1–{freeCount} gratis. Sisanya terbuka dengan langganan Rp35.000/bulan.{" "}
@@ -2173,7 +2525,7 @@ function DetailView({
                 <button
                   type="button"
                   onClick={() => onWatch(singleVideo.number)}
-                  aria-label={`Tonton ${singleVideo.title ?? "video judul"}`}
+                  aria-label={`Tonton ${singleVideo.title ?? "Episode 1"}`}
                   className="flex min-h-12 flex-1 items-center gap-3 rounded-[var(--radius)] bg-[var(--surface-2)] px-4 py-2 text-left"
                 >
                   <Play className="h-5 w-5 shrink-0 fill-current text-[var(--accent)]" />
@@ -2192,7 +2544,7 @@ function DetailView({
                   <a
                     href={download.state.fileUrl}
                     download={download.state.filename}
-                    aria-label={`Unduh ${singleVideo.title ?? "video judul"}`}
+                    aria-label={`Unduh ${singleVideo.title ?? "Episode 1"}`}
                     className="flex w-12 items-center justify-center rounded-[var(--radius)] bg-[var(--accent)] text-white"
                   >
                     <Download className="h-5 w-5" />
@@ -2205,7 +2557,7 @@ function DetailView({
                       dlInfo.mutate(singleVideo.number);
                     }}
                     disabled={singleDlBusy}
-                    aria-label={`Download ${singleVideo.title ?? "video judul"}`}
+                    aria-label={`Download ${singleVideo.title ?? "Episode 1"}`}
                     className="flex w-12 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] disabled:opacity-60"
                   >
                     {singleDlBusy ? (
@@ -3193,6 +3545,7 @@ function WatchView({
   onChangeEpisode,
   onSwitchMode,
   onSubscribe,
+  onOpenAlternate,
 }: {
   provider: string;
   dramaId: string;
@@ -3207,6 +3560,7 @@ function WatchView({
   onChangeEpisode: (episode: number) => void;
   onSwitchMode: (mode: "episode" | "full") => void;
   onSubscribe: () => void;
+  onOpenAlternate: (alternate: AlternateProvider) => void;
 }) {
   const full = mode === "full";
   const [finished, setFinished] = useState(false);
@@ -3537,9 +3891,28 @@ function WatchView({
       )}
 
       {eps?.note && (
-        <p className="mx-4 mt-6 rounded-[var(--radius)] bg-[var(--surface)] p-3 text-sm leading-relaxed text-[var(--dim)]">
-          {eps.note}
-        </p>
+        <div className="mx-4 mt-6 rounded-[var(--radius)] bg-[var(--surface)] p-3">
+          <p className="text-sm leading-relaxed text-[var(--dim)]">{eps.note}</p>
+          {eps.alternateProvider && (
+            <AlternateButton
+              alternate={eps.alternateProvider}
+              onOpen={onOpenAlternate}
+            />
+          )}
+        </div>
+      )}
+
+      {!eps?.note && eps?.alternateProvider && (
+        <div className="mx-4 mt-6 rounded-[var(--radius)] bg-[var(--surface)] p-3">
+          <p className="text-sm leading-relaxed text-[var(--dim)]">
+            {providerLockMessage ??
+              "Judul ini belum lengkap di provider ini."}
+          </p>
+          <AlternateButton
+            alternate={eps.alternateProvider}
+            onOpen={onOpenAlternate}
+          />
+        </div>
       )}
 
       {!full && eps?.status === "ok" && !eps.note && eps.episodes.length > 0 && (
@@ -4746,6 +5119,32 @@ export function App() {
   const openDetail = (item: DramaItem) =>
     setView({ name: "detail", provider: item.provider, dramaId: item.id, fallback: item });
 
+  // Same title complete on another provider (RapidTV/iDrama partial
+  // titles): switch the header provider too, like the genre jump does.
+  const openAlternate = (alternate: AlternateProvider) => {
+    setProvider(alternate.provider);
+    try {
+      localStorage.setItem("dracin-provider", alternate.provider);
+    } catch {
+      // storage unavailable; provider just won't persist
+    }
+    setView({
+      name: "detail",
+      provider: alternate.provider,
+      dramaId: alternate.dramaId,
+      fallback: {
+        id: alternate.dramaId,
+        provider: alternate.provider,
+        title: alternate.title,
+        cover: alternate.cover,
+        rating: null,
+        episodes: alternate.episodes,
+        genre: null,
+        language: null,
+      },
+    });
+  };
+
   const openWatch = (
     p: string,
     dramaId: string,
@@ -5079,6 +5478,7 @@ export function App() {
               }
               setView({ name: "genre", genre });
             }}
+            onOpenAlternate={openAlternate}
           />
         )}
         {view.name === "watch" && (
@@ -5112,6 +5512,7 @@ export function App() {
             }
             onSwitchMode={(mode) => setView({ ...view, mode })}
             onSubscribe={goSubscribe}
+            onOpenAlternate={openAlternate}
           />
         )}
       </main>
