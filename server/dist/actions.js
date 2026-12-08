@@ -10976,13 +10976,27 @@ var Actions = {
           providerLockMessage: null
         };
       }
-      const episodes = parseEpisodes(result.data).map((e) => ({
+      let episodes = parseEpisodes(result.data).map((e) => ({
         number: e.number,
         title: e.title,
         thumbnail: e.thumbnail,
         duration: e.duration,
         locked: e.locked && e.number > FREE_PREVIEW_EPISODES
       }));
+      if (episodes.length === 0) {
+        const rec = findBookRecord(result.data);
+        const mapped = rec ? anyItemToDrama(rec, r.info.slug) : null;
+        const total = mapped?.episodes ?? (rec ? toNumber(rec.total_episodes) ?? toNumber(rec.totalEpisodes) ?? toNumber(rec.episode_count) ?? toNumber(rec.episodes) : null);
+        if (total != null && total > 0 && total <= 1e4) {
+          episodes = Array.from({ length: total }, (_, i) => ({
+            number: i + 1,
+            title: null,
+            thumbnail: null,
+            duration: null,
+            locked: false
+          }));
+        }
+      }
       return {
         status: "ok",
         message: null,
@@ -11003,7 +11017,8 @@ var Actions = {
       dramaId: string2().min(1).max(200),
       episode: number2().int().min(1).max(1e4),
       supportsHevc: boolean2().optional(),
-      memberToken: string2().min(1).max(200).optional()
+      memberToken: string2().min(1).max(200).optional(),
+      fullMovie: boolean2().optional()
     }),
     response: object({
       status: _enum(["ok", "not_connected", "api_error", "locked"]),
@@ -11029,10 +11044,10 @@ var Actions = {
         mediaSession: null
       };
       const subscribed = await hasActiveSubscription(ctx, args.memberToken);
-      if (!subscribed && args.episode > FREE_PREVIEW_EPISODES) {
+      if (!subscribed && (args.fullMovie === true || args.episode > FREE_PREVIEW_EPISODES)) {
         return {
           status: "locked",
-          message: "Episode ini khusus pelanggan. Langganan Rp35.000/bulan untuk nonton semua episode.",
+          message: args.fullMovie === true ? "Film Utuh (tanpa episode, dari awal sampai tamat) khusus member aktif. Langganan Rp35.000/bulan untuk membuka mode ini." : "Episode ini khusus pelanggan. Langganan Rp35.000/bulan untuk nonton semua episode.",
           ...empty
         };
       }
@@ -11073,7 +11088,8 @@ var Actions = {
       dramaId: string2().min(1).max(200),
       episode: number2().int().min(1).max(1e4),
       lang: string2().min(1).max(40),
-      memberToken: string2().min(1).max(200).optional()
+      memberToken: string2().min(1).max(200).optional(),
+      fullMovie: boolean2().optional()
     }),
     response: object({
       status: _enum(["ok", "not_connected", "api_error", "locked"]),
@@ -11082,7 +11098,7 @@ var Actions = {
     }),
     async handler(ctx, args) {
       const subscribed = await hasActiveSubscription(ctx, args.memberToken);
-      if (!subscribed && args.episode > FREE_PREVIEW_EPISODES) {
+      if (!subscribed && (args.fullMovie === true || args.episode > FREE_PREVIEW_EPISODES)) {
         return {
           status: "locked",
           message: "Subtitle episode ini khusus pelanggan. Langganan Rp35.000/bulan untuk membuka semua episode.",

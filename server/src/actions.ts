@@ -7134,7 +7134,7 @@ export const Actions = {
           providerLockMessage: null,
         };
       }
-      const episodes = parseEpisodes(result.data).map((e) => ({
+      let episodes = parseEpisodes(result.data).map((e) => ({
         number: e.number,
         title: e.title,
         thumbnail: e.thumbnail,
@@ -7142,6 +7142,33 @@ export const Actions = {
         // Same free-preview guard as the PineDrama branch above.
         locked: e.locked && e.number > FREE_PREVIEW_EPISODES,
       }));
+      if (episodes.length === 0) {
+        // Beberapa provider menjawab sukses tetapi daftar episodenya
+        // kosong/tidak terbaca, padahal payload yang sama membawa
+        // jumlah episode judul ini. Susun daftar 1..jumlah dari angka
+        // provider itu sendiri (pemutaran tetap menyelesaikan tiap
+        // nomor lewat endpoint episode) supaya episode tetap tampil —
+        // dan mode Film Utuh tahu kapan tamat — alih-alih halaman kosong.
+        const rec = findBookRecord(result.data);
+        const mapped = rec ? anyItemToDrama(rec, r.info.slug) : null;
+        const total =
+          mapped?.episodes ??
+          (rec
+            ? (toNumber(rec.total_episodes) ??
+              toNumber(rec.totalEpisodes) ??
+              toNumber(rec.episode_count) ??
+              toNumber(rec.episodes))
+            : null);
+        if (total != null && total > 0 && total <= 10000) {
+          episodes = Array.from({ length: total }, (_, i) => ({
+            number: i + 1,
+            title: null,
+            thumbnail: null,
+            duration: null,
+            locked: false,
+          }));
+        }
+      }
       return {
         status: "ok" as const,
         message: null,
@@ -7171,6 +7198,10 @@ export const Actions = {
       // Logged-in member session: playback past the free preview follows
       // that member's own subscription status.
       memberToken: z.string().min(1).max(200).optional(),
+      // Mode Film Utuh (tanpa episode, menyambung dari awal sampai
+      // tamat): khusus member aktif sejak bagian pertama — episode
+      // gratis 1-2 tidak berlaku di mode ini.
+      fullMovie: z.boolean().optional(),
     }),
     response: z.object({
       status: z.enum(["ok", "not_connected", "api_error", "locked"]),
@@ -7196,11 +7227,16 @@ export const Actions = {
         mediaSession: null,
       };
       const subscribed = await hasActiveSubscription(ctx, args.memberToken);
-      if (!subscribed && args.episode > FREE_PREVIEW_EPISODES) {
+      if (
+        !subscribed &&
+        (args.fullMovie === true || args.episode > FREE_PREVIEW_EPISODES)
+      ) {
         return {
           status: "locked" as const,
           message:
-            "Episode ini khusus pelanggan. Langganan Rp35.000/bulan untuk nonton semua episode.",
+            args.fullMovie === true
+              ? "Film Utuh (tanpa episode, dari awal sampai tamat) khusus member aktif. Langganan Rp35.000/bulan untuk membuka mode ini."
+              : "Episode ini khusus pelanggan. Langganan Rp35.000/bulan untuk nonton semua episode.",
           ...empty,
         };
       }
@@ -7247,6 +7283,8 @@ export const Actions = {
       episode: z.number().int().min(1).max(10000),
       lang: z.string().min(1).max(40),
       memberToken: z.string().min(1).max(200).optional(),
+      // Mode Film Utuh: subtitle ikut khusus member, sama seperti putar.
+      fullMovie: z.boolean().optional(),
     }),
     response: z.object({
       status: z.enum(["ok", "not_connected", "api_error", "locked"]),
@@ -7255,7 +7293,10 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       const subscribed = await hasActiveSubscription(ctx, args.memberToken);
-      if (!subscribed && args.episode > FREE_PREVIEW_EPISODES) {
+      if (
+        !subscribed &&
+        (args.fullMovie === true || args.episode > FREE_PREVIEW_EPISODES)
+      ) {
         return {
           status: "locked" as const,
           message:

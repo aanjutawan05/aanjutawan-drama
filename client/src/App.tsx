@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
 keepPreviousData,
 useMutation,
@@ -20,6 +20,7 @@ Captions,
 Check,
 CheckCircle2,
 ChevronLeft,
+ChevronRight,
 Clapperboard,
 Clock,
 Copy,
@@ -132,6 +133,9 @@ type View =
       title: string;
       cover: string | null;
       episode: number;
+      // "full" = Film Utuh: semua bagian menyambung otomatis dari awal
+      // sampai tamat tanpa pilih episode (khusus member aktif).
+      mode?: "episode" | "full";
     };
 
 function providerName(slug: string): string {
@@ -859,8 +863,9 @@ function LoadingRow({ label }: { label: string }) {
 
 // Featured hero, after the owner's reference design: a wide rounded
 // banner with the cover bleeding to the right, title/meta/actions on a
-// dark gradient at the left, and dot indicators to move between the
-// top titles of the feed.
+// dark gradient at the left. The banner is a real swipeable carousel:
+// drag / swipe left-right (touch or mouse), arrow buttons, dot
+// indicators, and keyboard arrows all move between the top titles.
 function HeroCarousel({
   items,
   label,
@@ -874,68 +879,173 @@ function HeroCarousel({
 }) {
   const slides = items.slice(0, 5);
   const [index, setIndex] = useState(0);
-  const item = slides[Math.min(index, slides.length - 1)];
-  if (!item) return null;
+  const [dragX, setDragX] = useState(0);
+  const dragRef = useRef<{ startX: number; startY: number; active: boolean; moved: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
+  const clamped = Math.min(index, Math.max(slides.length - 1, 0));
+  if (slides.length === 0) return null;
+
+  const go = (i: number) =>
+    setIndex(((i % slides.length) + slides.length) % slides.length);
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (slides.length < 2) return;
+    dragRef.current = { startX: e.clientX, startY: e.clientY, active: true, moved: false };
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d?.active) return;
+    const dx = e.clientX - d.startX;
+    const dy = e.clientY - d.startY;
+    // Gerakan yang lebih vertikal = penonton sedang scroll halaman,
+    // bukan menggeser hero — lepaskan drag-nya.
+    if (!d.moved && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 12) {
+      d.active = false;
+      setDragX(0);
+      return;
+    }
+    if (Math.abs(dx) > 6) d.moved = true;
+    if (d.moved) setDragX(dx);
+  };
+  const endDrag = () => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    if (!d?.active) {
+      setDragX(0);
+      return;
+    }
+    if (d.moved && Math.abs(dragX) > 48) {
+      go(clamped + (dragX < 0 ? 1 : -1));
+      // Klik yang menyusul geseran tidak boleh membuka tombol di bawahnya.
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 250);
+    }
+    setDragX(0);
+  };
+
   return (
     <section className="px-4 pt-4 sm:px-6" aria-label="Drama pilihan teratas">
-      <div className="relative overflow-hidden rounded-3xl border border-white/5 bg-[var(--surface)]">
-        <CoverImg
-          key={`${item.provider}-${item.id}`}
-          src={item.cover}
-          title={item.title}
-          className="h-[400px] w-full object-[center_22%] sm:h-[430px] lg:h-[460px]"
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#070714]/95 via-[#070714]/55 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#070714]/85 via-transparent to-transparent" />
-        <div className="absolute inset-0 flex flex-col justify-end p-5 sm:p-8 lg:max-w-2xl lg:justify-center">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--accent-soft)]">
-            {label} · {providerName(item.provider)}
-          </p>
-          <h1 className="mt-2 line-clamp-3 max-w-xl text-3xl font-extrabold leading-[1.12] text-white sm:text-4xl lg:text-[2.75rem]">
-            {item.title}
-          </h1>
-          <p className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-white/85">
-            <RatingBadge rating={item.rating} />
-            {item.episodes != null && <span>{item.episodes} episode</span>}
-            {item.genre && <span className="line-clamp-1 max-w-[16rem]">{item.genre}</span>}
-          </p>
-          <div className="mt-5 flex flex-wrap gap-2.5">
-            <button
-              type="button"
-              onClick={() => onWatch(item.provider, item.id, item.title, item.cover, 1)}
-              className="btn-primary inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent)] px-4 font-bold text-[var(--accent-ink)] sm:px-6"
+      <div
+        className="relative overflow-hidden rounded-3xl border border-white/5 bg-[var(--surface)]"
+        style={{ touchAction: "pan-y" }}
+        role="region"
+        aria-roledescription="carousel"
+        aria-label="Drama pilihan teratas — geser untuk melihat pilihan lain"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowRight") go(clamped + 1);
+          if (e.key === "ArrowLeft") go(clamped - 1);
+        }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onPointerLeave={endDrag}
+        onClickCapture={(e) => {
+          if (suppressClickRef.current) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
+        onDragStart={(e) => e.preventDefault()}
+      >
+        <div
+          className={`flex ${dragX === 0 ? "transition-transform duration-500 ease-out" : ""}`}
+          style={{ transform: `translateX(calc(${-clamped * 100}% + ${dragX}px))` }}
+        >
+          {slides.map((item, i) => (
+            <div
+              key={`${item.provider}-${item.id}`}
+              className="relative min-w-full shrink-0 select-none"
+              aria-hidden={i !== clamped}
             >
-              <Play className="h-5 w-5 fill-current" />
-              Tonton Sekarang
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpen(item)}
-              className="inline-flex min-h-11 items-center rounded-lg border border-white/20 bg-white/10 px-4 font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/20 sm:px-5"
-            >
-              Info Detail
-            </button>
-          </div>
+              <CoverImg
+                src={item.cover}
+                title={item.title}
+                className="pointer-events-none h-[400px] w-full object-[center_22%] sm:h-[430px] lg:h-[460px]"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#070714]/95 via-[#070714]/55 to-transparent" />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#070714]/85 via-transparent to-transparent" />
+              <div className="absolute inset-0 flex flex-col justify-end p-5 pb-14 sm:p-8 sm:pb-14 lg:max-w-2xl lg:justify-center lg:pb-8">
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--accent-soft)]">
+                  {label} · {providerName(item.provider)}
+                </p>
+                {i === clamped ? (
+                  <h1 className="mt-2 line-clamp-3 max-w-xl text-3xl font-extrabold leading-[1.12] text-white sm:text-4xl lg:text-[2.75rem]">
+                    {item.title}
+                  </h1>
+                ) : (
+                  <p className="mt-2 line-clamp-3 max-w-xl text-3xl font-extrabold leading-[1.12] text-white sm:text-4xl lg:text-[2.75rem]">
+                    {item.title}
+                  </p>
+                )}
+                <p className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-white/85">
+                  <RatingBadge rating={item.rating} />
+                  {item.episodes != null && <span>{item.episodes} episode</span>}
+                  {item.genre && <span className="line-clamp-1 max-w-[16rem]">{item.genre}</span>}
+                </p>
+                <div className="mt-5 flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    tabIndex={i === clamped ? 0 : -1}
+                    onClick={() => onWatch(item.provider, item.id, item.title, item.cover, 1)}
+                    className="btn-primary inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent)] px-4 font-bold text-[var(--on-accent)] sm:px-6"
+                  >
+                    <Play className="h-5 w-5 fill-current" />
+                    Tonton Sekarang
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={i === clamped ? 0 : -1}
+                    onClick={() => onOpen(item)}
+                    className="inline-flex min-h-11 items-center rounded-lg border border-white/20 bg-white/10 px-4 font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/20 sm:px-5"
+                  >
+                    Info Detail
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
         {slides.length > 1 && (
-          <div className="absolute bottom-3 right-4 flex items-center sm:bottom-5 sm:right-6">
-            {slides.map((s, i) => (
-              <button
-                key={`${s.provider}-${s.id}`}
-                type="button"
-                onClick={() => setIndex(i)}
-                aria-label={`Tampilkan pilihan ${i + 1}: ${s.title}`}
-                aria-current={i === index ? "true" : undefined}
-                className="flex h-8 items-center px-1"
-              >
-                <span
-                  className={`block h-2 rounded-full transition-all duration-300 ${
-                    i === index ? "w-7 bg-[var(--accent)]" : "w-2 bg-white/40"
-                  }`}
-                />
-              </button>
-            ))}
-          </div>
+          <>
+            <button
+              type="button"
+              onClick={() => go(clamped - 1)}
+              aria-label="Pilihan sebelumnya"
+              className="absolute left-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/70"
+            >
+              <ChevronLeft className="h-6 w-6" />
+            </button>
+            <button
+              type="button"
+              onClick={() => go(clamped + 1)}
+              aria-label="Pilihan berikutnya"
+              className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/70"
+            >
+              <ChevronRight className="h-6 w-6" />
+            </button>
+            <div className="absolute bottom-3 right-4 flex items-center sm:bottom-5 sm:right-6">
+              {slides.map((s, i) => (
+                <button
+                  key={`${s.provider}-${s.id}`}
+                  type="button"
+                  onClick={() => setIndex(i)}
+                  aria-label={`Tampilkan pilihan ${i + 1}: ${s.title}`}
+                  aria-current={i === clamped ? "true" : undefined}
+                  className="flex h-8 items-center px-1"
+                >
+                  <span
+                    className={`block h-2 rounded-full transition-all duration-300 ${
+                      i === clamped ? "w-7 bg-[var(--accent)]" : "w-2 bg-white/40"
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+          </>
         )}
       </div>
     </section>
@@ -1737,6 +1847,7 @@ function DetailView({
   dramaId,
   fallback,
   memberToken,
+  memberSubscribed,
   onBack,
   onWatch,
   onSubscribe,
@@ -1746,8 +1857,12 @@ function DetailView({
   dramaId: string;
   fallback: DramaItem | null;
   memberToken: string | null;
+  // Langganan aktif menurut sesi member (sudah diketahui sebelum daftar
+  // episode selesai dimuat, jadi tombol Film Utuh tidak salah mengunci
+  // member yang sah).
+  memberSubscribed: boolean;
   onBack: () => void;
-  onWatch: (episode: number) => void;
+  onWatch: (episode: number, mode?: "episode" | "full") => void;
   onSubscribe: () => void;
   onOpenGenre: (genre: string) => void;
 }) {
@@ -1871,7 +1986,7 @@ function DetailView({
 
   const drama = detail.data?.drama ?? (fallback ? { ...fallback, synopsis: null, year: null, status: null } : null);
   const eps = episodes.data;
-  const subscribed = eps?.subscribed ?? false;
+  const subscribed = memberSubscribed || (eps?.subscribed ?? false);
   const freeCount = eps?.freePreviewEpisodes ?? 2;
   // Episodes the PROVIDER itself locks (iDrama 2+: its own coins, not
   // the site's subscription) render locked for everyone; tapping one
@@ -1960,10 +2075,12 @@ function DetailView({
               <button
                 type="button"
                 onClick={() => onWatch(1)}
-                className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 btn-primary rounded-xl bg-[var(--accent)] px-6 font-bold text-[var(--accent-ink)] sm:flex-none sm:px-8"
+                className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 btn-primary rounded-xl bg-[var(--accent)] px-6 font-bold text-[var(--on-accent)] sm:flex-none sm:px-8"
               >
                 <Play className="h-5 w-5 fill-current" />{" "}
-                {singleVideo?.title ? `Tonton ${singleVideo.title}` : "Tonton Eps 1"}
+                {singleVideo?.title
+                  ? `Tonton ${singleVideo.title}`
+                  : "Tonton Per Episode"}
               </button>
               <button
                 type="button"
@@ -1983,6 +2100,40 @@ function DetailView({
               </button>
             </div>
             {favError && <p className="mt-2 text-sm font-medium text-red-400">{favError}</p>}
+            {!singleVideo && providerLockedFrom == null && (
+              <button
+                type="button"
+                onClick={() => (subscribed ? onWatch(1, "full") : onSubscribe())}
+                aria-label={
+                  subscribed
+                    ? "Tonton Film Utuh tanpa episode, dari awal sampai tamat"
+                    : "Film Utuh khusus member, buka halaman langganan"
+                }
+                className="mt-3 flex w-full items-center gap-3 rounded-2xl border border-[var(--gold)]/40 bg-gradient-to-r from-[#2a1e05] via-[var(--surface)] to-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--gold)] sm:max-w-xl"
+              >
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--gold)] text-black">
+                  {subscribed ? (
+                    <Clapperboard className="h-6 w-6" />
+                  ) : (
+                    <Lock className="h-6 w-6" />
+                  )}
+                </span>
+                <span className="min-w-0">
+                  <span className="flex flex-wrap items-center gap-2 font-bold text-[var(--text)]">
+                    Film Utuh — Tanpa Episode
+                    <span className="rounded-full bg-[var(--gold)] px-2 py-0.5 text-[11px] font-extrabold text-black">
+                      KHUSUS MEMBER
+                    </span>
+                  </span>
+                  <span className="mt-0.5 block text-sm leading-relaxed text-[var(--dim)]">
+                    {subscribed
+                      ? "Nonton dari awal sampai tamat dalam satu putaran — bagian berikutnya menyambung otomatis, tanpa pilih episode."
+                      : "Nonton dari awal sampai tamat dalam satu putaran, tanpa pilih episode. Khusus member aktif Rp35.000/bulan — ketuk untuk langganan."}
+                  </span>
+                </span>
+                <ChevronRight className="ml-auto h-5 w-5 shrink-0 text-[var(--dim)]" />
+              </button>
+            )}
           </>
         )}
 
@@ -2213,6 +2364,9 @@ function Player({
   mediaSession,
   memberToken,
   onRetry,
+  fullMovie,
+  autoPlay,
+  onEnded,
 }: {
   src: string;
   streamKind: "hls" | "file";
@@ -2229,6 +2383,12 @@ function Player({
   // Asks the parent to re-resolve the stream (fresh media session) when
   // the viewer taps Coba Lagi.
   onRetry?: () => void;
+  // Mode Film Utuh (khusus member): subtitle ikut digerbang member di server.
+  fullMovie?: boolean;
+  // Putar otomatis begitu bisa diputar (sambungan antar-bagian Film Utuh).
+  autoPlay?: boolean;
+  // Bagian ini selesai diputar sampai akhir.
+  onEnded?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -2278,7 +2438,7 @@ function Player({
   // The subtitle file for the current selection, converted to WebVTT by the
   // server (providers serve SRT, which a <track> element cannot render).
   const subtitleTrack = useQuery({
-    queryKey: ["subtitleTrack", provider, dramaId, episode, subtitleLang, memberToken ?? ""],
+    queryKey: ["subtitleTrack", provider, dramaId, episode, subtitleLang, memberToken ?? "", fullMovie ? "full" : "eps"],
     queryFn: () =>
       api.getSubtitleTrack({
         provider,
@@ -2286,6 +2446,7 @@ function Player({
         episode,
         lang: subtitleLang,
         memberToken: memberToken ?? undefined,
+        fullMovie: fullMovie || undefined,
       }),
     enabled: subtitleLang !== "off",
   });
@@ -2361,6 +2522,11 @@ function Player({
     const onCanPlay = () => {
       setBuffering(false);
       clearWatchdogs();
+      if (autoPlay) {
+        video.play().catch(() => {
+          // Autoplay ditolak peramban: penonton mengetuk play sendiri.
+        });
+      }
     };
     // Lacak posisi terakhir supaya refresh sesi bisa melanjutkan dari
     // titik yang sama, bukan dari awal episode.
@@ -2870,6 +3036,8 @@ function Player({
           ref={videoRef}
           controls
           playsInline
+          autoPlay={autoPlay}
+          onEnded={onEnded}
           preload="metadata"
           className="aspect-video w-full bg-black"
           aria-label="Pemutar video drama"
@@ -3019,9 +3187,11 @@ function WatchView({
   title,
   cover,
   episode,
+  mode,
   memberToken,
   onBack,
   onChangeEpisode,
+  onSwitchMode,
   onSubscribe,
 }: {
   provider: string;
@@ -3029,13 +3199,22 @@ function WatchView({
   title: string;
   cover: string | null;
   episode: number;
+  // "full" = Film Utuh khusus member: bagian berikutnya menyambung
+  // otomatis sampai tamat, tanpa daftar/pilihan episode.
+  mode: "episode" | "full";
   memberToken: string | null;
   onBack: () => void;
   onChangeEpisode: (episode: number) => void;
+  onSwitchMode: (mode: "episode" | "full") => void;
   onSubscribe: () => void;
 }) {
+  const full = mode === "full";
+  const [finished, setFinished] = useState(false);
+  useEffect(() => {
+    setFinished(false);
+  }, [provider, dramaId, episode, mode]);
   const play = useQuery({
-    queryKey: ["play", provider, dramaId, episode, memberToken ?? ""],
+    queryKey: ["play", provider, dramaId, episode, memberToken ?? "", mode],
     queryFn: () =>
       api.getPlayUrl({
         provider,
@@ -3043,6 +3222,9 @@ function WatchView({
         episode,
         supportsHevc: browserSupportsHevc(),
         memberToken: memberToken ?? undefined,
+        // Film Utuh digerbang member di server juga, bukan hanya di UI:
+        // tanpa langganan aktif server menolak sejak bagian pertama.
+        fullMovie: full || undefined,
       }),
     // Selalu sesi BARU saat Play ditekan: jangan pakai hasil cache
     // (mis. dari halaman detail) — auth stream FlexTV kedaluwarsa
@@ -3080,7 +3262,11 @@ function WatchView({
   }, [play.data?.status, provider, dramaId, episode]);
 
   const eps = episodes.data;
-  const total = eps?.totalEpisodes ?? null;
+  const total =
+    eps?.totalEpisodes ??
+    (eps && eps.episodes.length > 0
+      ? Math.max(...eps.episodes.map((e) => e.number))
+      : null);
   // Episodes the PROVIDER itself locks (iDrama 2+: its own coins, not
   // the site's subscription) render locked for everyone, and tapping
   // one shows the provider's honest explanation instead of the
@@ -3108,7 +3294,10 @@ function WatchView({
         <div className="min-w-0">
           <p className="line-clamp-1 font-bold text-[var(--text)]">{title}</p>
           <p className="text-xs text-[var(--dim)]">
-            {titledLabel ?? `Episode ${episode}`} · {providerName(provider)}
+            {full
+              ? `Film Utuh · Bagian ${episode}${total != null ? ` dari ${total}` : ""}`
+              : (titledLabel ?? `Episode ${episode}`)}{" "}
+            · {providerName(provider)}
           </p>
         </div>
       </div>
@@ -3133,10 +3322,22 @@ function WatchView({
           mediaSession={play.data.mediaSession}
           memberToken={memberToken}
           onRetry={() => void play.refetch()}
+          fullMovie={full}
+          autoPlay={full}
+          onEnded={() => {
+            if (!full) return;
+            const nextLocked =
+              providerLockedFrom != null && episode + 1 >= providerLockedFrom;
+            if (!nextLocked && (total == null || episode < total)) {
+              onChangeEpisode(episode + 1);
+            } else {
+              setFinished(true);
+            }
+          }}
         />
       )}
 
-      {play.data?.status === "ok" && play.data.streamUrl && (
+      {!full && play.data?.status === "ok" && play.data.streamUrl && (
         <div className="px-4 pt-3">
           {download.state?.episode === episode &&
           download.state.phase === "ready" &&
@@ -3203,10 +3404,62 @@ function WatchView({
         </div>
       )}
 
+      {full && play.data?.status === "ok" && (
+        <div className="mx-4 mt-4 rounded-2xl border border-[var(--gold)]/35 bg-[var(--surface)] p-4">
+          <p className="flex flex-wrap items-center gap-2 font-bold text-[var(--text)]">
+            <Clapperboard className="h-5 w-5 text-[var(--gold)]" />
+            Film Utuh — Tanpa Episode
+            <span className="rounded-full bg-[var(--gold)] px-2 py-0.5 text-[11px] font-extrabold text-black">
+              KHUSUS MEMBER
+            </span>
+          </p>
+          <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
+            {finished
+              ? "Tamat — kamu sudah menonton film ini dari awal sampai akhir."
+              : `Sedang memutar bagian ${episode}${total != null ? ` dari ${total}` : ""}. Bagian berikutnya diputar otomatis sampai tamat, tanpa perlu memilih episode.`}
+          </p>
+          {total != null && total > 0 && (
+            <div
+              className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--surface-3)]"
+              role="progressbar"
+              aria-label={`Progres Film Utuh: bagian ${episode} dari ${total}`}
+              aria-valuenow={episode}
+              aria-valuemin={1}
+              aria-valuemax={total}
+            >
+              <div
+                className="h-full rounded-full bg-[var(--gold)] transition-all duration-500"
+                style={{ width: `${Math.min(100, (episode / total) * 100)}%` }}
+              />
+            </div>
+          )}
+          <div className="mt-3.5 flex flex-wrap gap-2">
+            {finished && (
+              <button
+                type="button"
+                onClick={() => onChangeEpisode(1)}
+                className="inline-flex min-h-11 items-center gap-2 btn-primary rounded-xl bg-[var(--accent)] px-5 font-bold text-[var(--on-accent)]"
+              >
+                <Play className="h-4 w-4 fill-current" /> Tonton Lagi dari Awal
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onSwitchMode("episode")}
+              className="inline-flex min-h-11 items-center rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-5 font-bold text-[var(--text)]"
+            >
+              Pindah ke Mode Per Episode
+            </button>
+          </div>
+        </div>
+      )}
+
       {play.data?.status === "locked" && (
         <div className="mx-4 mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-6 text-center">
           <Lock className="mx-auto h-9 w-9 text-[var(--gold)]" />
-          <h2 className="mt-3 text-lg font-bold text-[var(--text)]">Episode khusus pelanggan</h2>
+          <h2 className="mt-3 text-lg font-bold text-[var(--text)]">
+            {full ? "Film Utuh khusus member" : "Episode khusus pelanggan"}
+          </h2>
           <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">{play.data.message}</p>
           <button
             type="button"
@@ -3226,7 +3479,7 @@ function WatchView({
         />
       )}
 
-      {!eps?.note && (
+      {!full && !eps?.note && (
         <div className="mt-4 flex items-center justify-between px-4">
           <button
             type="button"
@@ -3247,13 +3500,49 @@ function WatchView({
         </div>
       )}
 
+      {!full && !eps?.note && providerLockedFrom == null && (
+        <div className="px-4">
+          <button
+            type="button"
+            onClick={() =>
+              eps?.subscribed ? onSwitchMode("full") : onSubscribe()
+            }
+            aria-label={
+              eps?.subscribed
+                ? "Pindah ke Film Utuh tanpa episode"
+                : "Film Utuh khusus member, buka halaman langganan"
+            }
+            className="mt-4 flex w-full items-center gap-3 rounded-2xl border border-[var(--gold)]/40 bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--gold)]"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--gold)] text-black">
+              {eps?.subscribed ? (
+                <Clapperboard className="h-5 w-5" />
+              ) : (
+                <Lock className="h-5 w-5" />
+              )}
+            </span>
+            <span className="min-w-0">
+              <span className="block font-bold text-[var(--text)]">
+                Film Utuh — Tanpa Episode
+              </span>
+              <span className="block text-sm text-[var(--dim)]">
+                {eps?.subscribed
+                  ? "Sambung otomatis dari sini sampai tamat, tanpa pilih episode."
+                  : "Khusus member aktif — sambung otomatis sampai tamat, tanpa pilih episode."}
+              </span>
+            </span>
+            <ChevronRight className="ml-auto h-5 w-5 shrink-0 text-[var(--dim)]" />
+          </button>
+        </div>
+      )}
+
       {eps?.note && (
         <p className="mx-4 mt-6 rounded-[var(--radius)] bg-[var(--surface)] p-3 text-sm leading-relaxed text-[var(--dim)]">
           {eps.note}
         </p>
       )}
 
-      {eps?.status === "ok" && !eps.note && eps.episodes.length > 0 && (
+      {!full && eps?.status === "ok" && !eps.note && eps.episodes.length > 0 && (
         <div className="px-4">
           <h2 className="mt-6 text-base font-bold text-[var(--text)]">Semua Episode</h2>
           <div className="mt-3 grid grid-cols-5 gap-2 sm:grid-cols-8">
@@ -4463,7 +4752,8 @@ export function App() {
     title: string,
     cover: string | null,
     episode: number,
-  ) => setView({ name: "watch", provider: p, dramaId, title, cover, episode });
+    mode: "episode" | "full" = "episode",
+  ) => setView({ name: "watch", provider: p, dramaId, title, cover, episode, mode });
 
   const goHome = () => {
     // Leaving the admin page also drops #admin from the address.
@@ -4764,14 +5054,16 @@ export function App() {
             dramaId={view.dramaId}
             fallback={view.fallback}
             memberToken={memberToken}
+            memberSubscribed={subscribed}
             onBack={goHome}
-            onWatch={(episode) =>
+            onWatch={(episode, mode) =>
               openWatch(
                 view.provider,
                 view.dramaId,
                 view.fallback?.title ?? "Drama",
                 view.fallback?.cover ?? null,
                 episode,
+                mode ?? "episode",
               )
             }
             onSubscribe={goSubscribe}
@@ -4796,6 +5088,7 @@ export function App() {
             title={view.title}
             cover={view.cover}
             episode={view.episode}
+            mode={view.mode ?? "episode"}
             memberToken={memberToken}
             onBack={() =>
               setView({
@@ -4817,6 +5110,7 @@ export function App() {
             onChangeEpisode={(episode) =>
               setView({ ...view, episode })
             }
+            onSwitchMode={(mode) => setView({ ...view, mode })}
             onSubscribe={goSubscribe}
           />
         )}

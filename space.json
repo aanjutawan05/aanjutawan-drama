@@ -1,9 +1,9 @@
 {
-  "description": "A drama streaming website using the DramaBuzz platform directory (all 47 platforms in the provider picker) for Chinese short dramas, with a full per-provider catalog browser (Jelajahi) with load-more pagination and title counts, search across all providers at once, automatic retries for slow providers, episode lists, video playback (31 providers playable, including a bespoke iDrama adapter: full catalog, episode 1 playable — transcoded server-side for browsers without HEVC — and episodes 2+ honestly shown as provider coin-locked), and a Rp35,000 per month subscription. Premium navy-and-violet streaming UI with a desktop sidebar/top search, featured hero carousel, mobile pill tabs and bottom navigation, and bundled Plus Jakarta Sans typography.",
+  "description": "A drama streaming website using the DramaBuzz platform directory (all 47 platforms in the provider picker) for Chinese short dramas, with a full per-provider catalog browser (Jelajahi) with load-more pagination and title counts, search across all providers at once, automatic retries for slow providers, episode lists (with a provider episode-count fallback when a provider returns an empty list), a member-only Film Utuh mode that plays a drama start-to-finish without episode picking (auto-advancing, server-gated for non-members), video playback (31 providers playable, including a bespoke iDrama adapter: full catalog, episode 1 playable — transcoded server-side for browsers without HEVC — and episodes 2+ honestly shown as provider coin-locked), and a Rp35,000 per month subscription. Premium navy-and-violet streaming UI with a desktop sidebar/top search, swipeable featured hero carousel (drag/swipe, arrows, dots), mobile pill tabs and bottom navigation, and bundled Plus Jakarta Sans typography.",
   "entry": "client/dist/index.html",
   "managedCronJobs": [],
   "name": "aanjutawan drama",
-  "platformVersion": 31,
+  "platformVersion": 33,
   "runtime": "typescript",
   "slug": "website-drama-dracin"
 }
