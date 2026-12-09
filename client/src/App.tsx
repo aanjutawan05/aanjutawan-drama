@@ -114,6 +114,76 @@ function useProviderCategories(provider: string) {
   return q.data?.status === "ok" ? q.data.categories : [];
 }
 
+// Permanent category chip rail for Cari and Jelajahi: always visible under
+// the page's main control/title, before and after any search, so a genre
+// page is one tap away. Chips are only the categories the selected
+// provider actually returns from getCategories (with its title counts
+// when it reports them) — never an invented genre list. A provider that
+// returns an empty list gets an honest note instead of fake chips; while
+// the list is still loading, neither chips nor the note appear.
+function CategoryRail({
+  provider,
+  onOpenGenre,
+}: {
+  provider: string;
+  onOpenGenre: (genre: string) => void;
+}) {
+  const q = useQuery({
+    queryKey: ["categories", provider],
+    queryFn: () => api.getCategories({ provider }),
+    staleTime: 5 * 60 * 1000,
+  });
+  const categories = q.data?.status === "ok" ? q.data.categories : [];
+  const loadedEmpty = q.data?.status === "ok" && categories.length === 0;
+  const loadFailed =
+    q.isError || (q.data != null && q.data.status !== "ok");
+
+  return (
+    <div className="mt-4">
+      <p className="text-xs font-bold uppercase tracking-widest text-[var(--dim)]">
+        Kategori di {providerName(provider)}
+      </p>
+      {q.isPending ? (
+        <p className="mt-2 text-sm text-[var(--dim)]">Memuat kategori…</p>
+      ) : categories.length > 0 ? (
+        <div
+          className="rail-scroll -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6"
+          aria-label={`Kategori di ${providerName(provider)}`}
+        >
+          {categories.map((c) => (
+            <button
+              key={c.name}
+              type="button"
+              onClick={() => onOpenGenre(c.name)}
+              aria-label={
+                c.count != null
+                  ? `Lihat kategori ${c.name}, ${c.count} judul`
+                  : `Lihat kategori ${c.name}`
+              }
+              className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent-soft)]"
+            >
+              {c.name}
+              {c.count != null && (
+                <span className="ml-1.5 text-xs font-normal text-[var(--dim)]">
+                  {c.count}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      ) : loadedEmpty ? (
+        <p className="mt-2 text-sm text-[var(--dim)]">
+          Provider ini belum menyediakan daftar kategori
+        </p>
+      ) : loadFailed ? (
+        <p className="mt-2 text-sm text-[var(--dim)]">
+          Daftar kategori belum bisa dimuat dari provider ini.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 type View =
   | { name: "home" }
   | { name: "browse" }
@@ -1689,6 +1759,7 @@ function BrowseView({
   knownTotal,
   knownTotalApprox,
   onOpen,
+  onOpenGenre,
 }: {
   provider: string;
   // Verified catalog total from the provider directory (getProviders).
@@ -1697,6 +1768,7 @@ function BrowseView({
   knownTotal: number | null;
   knownTotalApprox: boolean;
   onOpen: (item: DramaItem) => void;
+  onOpenGenre: (genre: string) => void;
 }) {
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<DramaItem[]>([]);
@@ -1776,6 +1848,8 @@ function BrowseView({
             : `Menampilkan ${items.length} judul dari katalog ${providerName(provider)}`
           : `Katalog lengkap ${providerName(provider)}, halaman demi halaman sampai habis.`}
       </p>
+
+      <CategoryRail provider={provider} onOpenGenre={onOpenGenre} />
 
       {browse.data?.stale && (
         <div className="mt-3">
@@ -1951,6 +2025,10 @@ function SearchView({
       </form>
       {keywordError && <p className="mt-2 text-sm font-medium text-red-400">{keywordError}</p>}
 
+      {/* Permanent category rail: visible before and after searching, so
+          a genre page is always one tap away from Cari. */}
+      <CategoryRail provider={provider} onOpenGenre={onOpenGenre} />
+
       {submitted.length === 0 && (
         <div className="py-14 text-center">
           <Search className="mx-auto h-9 w-9 text-[var(--dim)]" />
@@ -1958,25 +2036,6 @@ function SearchView({
             Cari judul drama di semua provider DramaBuzz sekaligus — hasilnya
             dikelompokkan per provider.
           </p>
-          {categories.length > 0 && (
-            <div className="mt-5">
-              <p className="text-xs font-bold uppercase tracking-widest text-[var(--dim)]">
-                Kategori di {providerName(provider)}
-              </p>
-              <div className="mt-2 flex flex-wrap justify-center gap-2">
-                {categories.map((c) => (
-                  <button
-                    key={c.name}
-                    type="button"
-                    onClick={() => onOpenGenre(c.name)}
-                    className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-semibold text-[var(--text)]"
-                  >
-                    {c.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -5409,6 +5468,7 @@ export function App() {
             knownTotal={currentProviderEntry?.totalCount ?? null}
             knownTotalApprox={currentProviderEntry?.totalApprox ?? false}
             onOpen={openDetail}
+            onOpenGenre={(genre) => setView({ name: "genre", genre })}
           />
         )}
         {view.name === "search" && (

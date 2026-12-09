@@ -5288,7 +5288,6 @@ function and(...unfilteredConditions) {
 function desc(column) {
   return sql`${column} desc`;
 }
-
 // ../node_modules/@hatch/space-sdk/dist/saved_product_lists.js
 var SAVED_PRODUCT_LISTS_OWNER_ONLY_CODE = "saved_product_lists_owner_only";
 var SAVED_PRODUCT_LISTS_UNAVAILABLE_BRAND = "@hatch/space-sdk/SavedProductListsUnavailableError/v1";
