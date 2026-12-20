@@ -30,7 +30,9 @@
 // What this file does NOT do:
 //   * It never reads, prints, or logs the DramaBuzz key value.
 //   * It does not rebuild or modify client/dist or server/dist.
-//   * It does not serve anything except this site (no proxy, no extra API).
+//   * It serves nothing except this site, plus POST /admin-api for the
+//     admin dashboard (client/dist/dashboard.html, at /dashboard). That API
+//     requires the DB-stored admin token on every call.
 //
 // Required env (see .env.example):
 //   DRAMA_BUZZ_API_KEY, STORAGE_DIR, PORT (set by hPanel), ADMIN_TOKEN
@@ -602,6 +604,207 @@ async function handleActions(req, res) {
 }
 
 // ---------------------------------------------------------------------------
+// Admin dashboard API (POST /admin-api) — used by client/dist/dashboard.html.
+// Lives in the adapter because the actions bundle cannot be rebuilt outside
+// the original toolchain. Every call must carry the DB-stored admin token
+// (settings key "admin_token", the same token as the #admin page).
+// ---------------------------------------------------------------------------
+
+const DAY_MS = 86400000;
+const SUB_DAYS = 30;
+const SUB_PRICE = 35000;
+let adminFailures = [];
+
+function normalizeWa(raw) {
+  let d = String(raw || "").replace(/\D/g, "");
+  if (d.startsWith("0")) d = `62${d.slice(1)}`;
+  return d;
+}
+
+async function storedAdminToken() {
+  const r = await dbClient.execute({
+    sql: "SELECT value FROM settings WHERE key = 'admin_token' LIMIT 1",
+    args: [],
+  });
+  const v = r.rows[0]?.value;
+  return typeof v === "string" && v ? v : null;
+}
+
+async function adminApiTokenOk(token) {
+  const stored = await storedAdminToken();
+  if (!stored || typeof token !== "string" || !token) return false;
+  const a = createHash("sha256").update(token).digest();
+  const b = createHash("sha256").update(stored).digest();
+  return timingSafeEqual(a, b);
+}
+
+function cleanText(v, max) {
+  if (typeof v !== "string") return null;
+  const t = v.trim().replace(/\s+/g, " ");
+  return t ? t.slice(0, max) : null;
+}
+
+function subRowOut(r, now) {
+  const expiresAt = r.expires_at == null ? null : Number(r.expires_at);
+  const startsAt = r.starts_at == null ? null : Number(r.starts_at);
+  let state = String(r.status);
+  if (state === "active" && expiresAt != null && expiresAt <= now) state = "expired";
+  return {
+    id: Number(r.id),
+    name: String(r.name),
+    whatsapp: String(r.whatsapp),
+    paymentMethod: r.payment_method == null ? null : String(r.payment_method),
+    priceIdr: Number(r.price_idr),
+    state,
+    createdAt: Number(r.created_at),
+    startsAt,
+    expiresAt,
+    daysLeft:
+      state === "active" && expiresAt != null ? Math.ceil((expiresAt - now) / DAY_MS) : null,
+  };
+}
+
+async function getSub(id) {
+  const r = await dbClient.execute({
+    sql: "SELECT * FROM subscriptions WHERE id = ? LIMIT 1",
+    args: [id],
+  });
+  return r.rows[0] || null;
+}
+
+async function adminApi(body) {
+  const op = body?.op;
+  const now = Date.now();
+  const id = Number.isInteger(body?.id) && body.id > 0 ? body.id : null;
+  const needSub = async () => {
+    if (!id) throw Object.assign(new Error("ID pesanan tidak valid."), { status: 400 });
+    const row = await getSub(id);
+    if (!row) throw Object.assign(new Error("Pesanan tidak ditemukan (mungkin sudah dihapus)."), { status: 404 });
+    return row;
+  };
+  switch (op) {
+    case "list": {
+      const r = await dbClient.execute("SELECT * FROM subscriptions ORDER BY id DESC");
+      const s = await dbClient.execute(
+        "SELECT (SELECT COUNT(*) FROM member_sessions) AS sessions, (SELECT COUNT(*) FROM settings WHERE key = 'dracin_api_key') AS has_key",
+      );
+      return {
+        now,
+        subscriptions: r.rows.map((row) => subRowOut(row, now)),
+        sessions: Number(s.rows[0]?.sessions || 0),
+        apiKeyConfigured: Number(s.rows[0]?.has_key || 0) > 0,
+      };
+    }
+    case "approve": {
+      const row = await needSub();
+      if (row.status !== "pending") throw Object.assign(new Error("Pesanan ini sudah tidak menunggu persetujuan."), { status: 409 });
+      await dbClient.execute({
+        sql: "UPDATE subscriptions SET status = 'active', starts_at = ?, expires_at = ? WHERE id = ?",
+        args: [now, now + SUB_DAYS * DAY_MS, id],
+      });
+      return { ok: true };
+    }
+    case "extend": {
+      const row = await needSub();
+      const days = Number(body?.days);
+      if (!Number.isInteger(days) || days < 1 || days > 3660) {
+        throw Object.assign(new Error("Jumlah hari harus 1–3660."), { status: 400 });
+      }
+      const cur = row.expires_at == null ? null : Number(row.expires_at);
+      const base = row.status === "active" && cur != null && cur > now ? cur : now;
+      const starts = row.status === "active" && cur != null && cur > now && row.starts_at != null ? Number(row.starts_at) : now;
+      await dbClient.execute({
+        sql: "UPDATE subscriptions SET status = 'active', starts_at = ?, expires_at = ? WHERE id = ?",
+        args: [starts, base + days * DAY_MS, id],
+      });
+      return { ok: true };
+    }
+    case "update": {
+      const row = await needSub();
+      const name = cleanText(body?.name, 80);
+      const wa = cleanText(body?.whatsapp, 20);
+      const method = body?.paymentMethod === "" ? null : cleanText(body?.paymentMethod, 40);
+      if (!name || name.length < 2) throw Object.assign(new Error("Nama minimal 2 huruf."), { status: 400 });
+      if (!wa || normalizeWa(wa).length < 9) throw Object.assign(new Error("Nomor WhatsApp tidak valid."), { status: 400 });
+      let expiresAt = row.expires_at == null ? null : Number(row.expires_at);
+      if (body?.expiresAt != null && body.expiresAt !== "") {
+        const t = Date.parse(String(body.expiresAt));
+        if (!Number.isFinite(t)) throw Object.assign(new Error("Tanggal berakhir tidak valid."), { status: 400 });
+        if (row.status !== "active") throw Object.assign(new Error("Tanggal berakhir hanya bisa diubah untuk langganan yang sudah disetujui."), { status: 400 });
+        expiresAt = t;
+      }
+      const oldWa = normalizeWa(String(row.whatsapp));
+      await dbClient.execute({
+        sql: "UPDATE subscriptions SET name = ?, whatsapp = ?, payment_method = ?, expires_at = ? WHERE id = ?",
+        args: [name, wa, method, expiresAt, id],
+      });
+      // Keep the member's open sessions pointing at the right number/name.
+      await dbClient.execute({
+        sql: "UPDATE member_sessions SET whatsapp = ?, name = ? WHERE whatsapp = ?",
+        args: [normalizeWa(wa), name, oldWa],
+      });
+      return { ok: true };
+    }
+    case "create": {
+      const name = cleanText(body?.name, 80);
+      const wa = cleanText(body?.whatsapp, 20);
+      const method = cleanText(body?.paymentMethod, 40);
+      const days = body?.days == null ? SUB_DAYS : Number(body.days);
+      const activate = body?.activate !== false;
+      if (!name || name.length < 2) throw Object.assign(new Error("Nama minimal 2 huruf."), { status: 400 });
+      if (!wa || normalizeWa(wa).length < 9) throw Object.assign(new Error("Nomor WhatsApp tidak valid."), { status: 400 });
+      if (!Number.isInteger(days) || days < 1 || days > 3660) throw Object.assign(new Error("Jumlah hari harus 1–3660."), { status: 400 });
+      const r = await dbClient.execute({
+        sql: "INSERT INTO subscriptions (name, whatsapp, payment_method, price_idr, status, starts_at, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        args: [name, wa, method, SUB_PRICE, activate ? "active" : "pending", activate ? now : null, activate ? now + days * DAY_MS : null, now],
+      });
+      return { ok: true, id: Number(r.lastInsertRowid) };
+    }
+    case "delete": {
+      const row = await needSub();
+      await dbClient.execute({ sql: "DELETE FROM subscriptions WHERE id = ?", args: [id] });
+      const wa = normalizeWa(String(row.whatsapp));
+      const rest = await dbClient.execute("SELECT whatsapp FROM subscriptions");
+      if (!rest.rows.some((x) => normalizeWa(String(x.whatsapp)) === wa)) {
+        await dbClient.execute({ sql: "DELETE FROM member_sessions WHERE whatsapp = ?", args: [wa] });
+      }
+      return { ok: true };
+    }
+    default:
+      throw Object.assign(new Error("Operasi tidak dikenal."), { status: 400 });
+  }
+}
+
+async function handleAdminApi(req, res) {
+  let body;
+  try {
+    body = JSON.parse(await readBody(req, 64 * 1024));
+  } catch {
+    return sendError(res, 400, "Body JSON tidak valid.", "bad_request");
+  }
+  // Light brute-force brake: at most 10 wrong tokens per minute.
+  const now = Date.now();
+  adminFailures = adminFailures.filter((t) => now - t < 60000);
+  if (adminFailures.length >= 10) {
+    return sendError(res, 429, "Terlalu banyak percobaan token. Tunggu 1 menit.", "rate_limited");
+  }
+  if (!(await adminApiTokenOk(body?.adminToken))) {
+    adminFailures.push(now);
+    return sendError(res, 401, "Token admin salah.", "unauthorized");
+  }
+  try {
+    const data = await adminApi(body);
+    if (body?.op && body.op !== "list") log(`admin-api ${body.op} ok${body.id ? ` (id ${body.id})` : ""}`);
+    sendJson(res, 200, { data });
+  } catch (e) {
+    const status = e && typeof e.status === "number" ? e.status : 500;
+    const message = e instanceof Error ? e.message : "Terjadi kesalahan di server.";
+    if (status === 500) log(`admin-api ${body?.op} failed: ${message}`);
+    sendError(res, status, message, status === 500 ? "internal" : "bad_request");
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Server
 // ---------------------------------------------------------------------------
 
@@ -621,6 +824,13 @@ const server = http.createServer(async (req, res) => {
         ffmpegDir: ffmpegDir || null,
         storageDir: STORAGE_DIR,
       });
+    }
+    if (pathname === "/admin-api") {
+      if (req.method !== "POST") return sendError(res, 405, "Gunakan POST /admin-api.", "method_not_allowed");
+      return await handleAdminApi(req, res);
+    }
+    if (pathname === "/dashboard" || pathname === "/dashboard/") {
+      return await serveStatic(req, res, "/dashboard.html");
     }
     if (pathname === "/actions" || pathname === "./actions") {
       if (req.method !== "POST") return sendError(res, 405, "Gunakan POST /actions.", "method_not_allowed");

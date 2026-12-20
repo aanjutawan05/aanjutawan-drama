@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="theme-color" content="#070714" />
+<title>Dasbor Pelanggan · aanjutawan drama</title>
+<link rel="stylesheet" href="/dashboard-font.css" />
+<style>
+  :root {
+    --bg: #070714;
+    --bg-2: #0b0b1d;
+    --surface: #101024;
+    --surface-2: #171733;
+    --surface-3: #1e1e40;
+    --text: #f4f4fa;
+    --dim: #a3a3c2;
+    --faint: #6f6f92;
+    --border: #232344;
+    --border-strong: #2f2f5a;
+    --accent: #7c4dff;
+    --accent-strong: #6a35f5;
+    --accent-soft: #a78bfa;
+    --gold: #f5b942;
+    --green: #34d399;
+    --red: #f87171;
+    --blue: #60a5fa;
+    --radius: 14px;
+    --font: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  body { min-height: 100vh; background:
+    radial-gradient(1200px 500px at 85% -10%, rgba(124,77,255,.16), transparent 60%),
+    radial-gradient(900px 400px at -10% 0%, rgba(96,165,250,.07), transparent 60%), var(--bg); }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: inherit; }
+  .num { font-variant-numeric: tabular-nums; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  /* top bar */
+  .topbar { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(14px); background: rgba(7,7,20,.78); border-bottom: 1px solid var(--border); padding-top: env(safe-area-inset-top); }
+  .topbar-in { max-width: 1240px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 12px 20px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -.01em; text-decoration: none; }
+  .brand-mark { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(135deg, var(--accent), var(--accent-strong)); box-shadow: 0 6px 20px rgba(124,77,255,.35); }
+  .brand-mark svg { width: 15px; height: 15px; fill: #fff; margin-left: 2px; }
+  .brand b { color: var(--accent-soft); font-weight: 800; }
+  .brand small { display: block; color: var(--faint); font-weight: 600; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; margin-top: 1px; }
+  .spacer { flex: 1; }
+  .updated { color: var(--faint); font-size: 12px; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); font-weight: 700; font-size: 13px; white-space: nowrap; transition: background .15s, border-color .15s, opacity .15s, transform .05s; }
+  .btn:hover { background: var(--surface-2); border-color: #3d3d70; }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn svg { width: 16px; height: 16px; flex: none; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 6px 18px rgba(124,77,255,.28); }
+  .btn-primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+  .btn-ghost { background: transparent; border-color: transparent; color: var(--dim); }
+  .btn-ghost:hover { color: var(--text); background: var(--surface-2); border-color: var(--border); }
+  .btn-danger { background: transparent; border-color: rgba(248,113,113,.45); color: var(--red); }
+  .btn-danger:hover { background: rgba(248,113,113,.1); border-color: var(--red); }
+  .btn-danger-solid { background: #dc2626; border-color: #dc2626; color: #fff; }
+  .btn-danger-solid:hover { background: #b91c1c; }
+  .btn-sm { min-height: 32px; padding: 0 10px; font-size: 12px; border-radius: 9px; }
+  .icon-btn { width: 34px; min-height: 34px; padding: 0; border-radius: 9px; }
+
+  main { max-width: 1240px; margin: 0 auto; padding: 24px 20px 64px; }
+  .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 20px; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: -.02em; font-weight: 800; }
+  .sub { margin: 4px 0 0; color: var(--dim); font-size: 14px; }
+
+  /* KPI cards */
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 14px; }
+  .kpi { position: relative; overflow: hidden; background: linear-gradient(180deg, var(--surface), var(--bg-2)); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; text-align: left; transition: border-color .15s, transform .15s; }
+  button.kpi:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+  .kpi.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .kpi-top { display: flex; align-items: center; justify-content: space-between; color: var(--dim); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .kpi-ico { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; }
+  .kpi-ico svg { width: 16px; height: 16px; }
+  .kpi-val { margin-top: 12px; font-size: 30px; font-weight: 800; letter-spacing: -.02em; line-height: 1; }
+  .kpi-foot { margin-top: 8px; font-size: 12px; color: var(--faint); }
+  .tone-green .kpi-ico { background: rgba(52,211,153,.12); color: var(--green); }
+  .tone-gold .kpi-ico { background: rgba(245,185,66,.12); color: var(--gold); }
+  .tone-red .kpi-ico { background: rgba(248,113,113,.12); color: var(--red); }
+  .tone-blue .kpi-ico { background: rgba(96,165,250,.12); color: var(--blue); }
+  .tone-violet .kpi-ico { background: rgba(124,77,255,.16); color: var(--accent-soft); }
+  .kpi.alert .kpi-val { color: var(--gold); }
+
+  /* alert banner */
+  .banner { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(245,185,66,.4); background: rgba(245,185,66,.07); font-size: 14px; }
+  .banner svg { width: 18px; height: 18px; color: var(--gold); flex: none; }
+  .banner .spacer { flex: 1; }
+
+  /* panel */
+  .panel { margin-top: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px; border-bottom: 1px solid var(--border); }
+  .search { position: relative; flex: 1 1 240px; min-width: 200px; }
+  .search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--faint); }
+  .input, .search input, select.input { width: 100%; min-height: 40px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--bg-2); padding: 0 12px; outline: none; transition: border-color .15s, box-shadow .15s; }
+  .search input { padding-left: 36px; }
+  .input:focus, .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(124,77,255,.2); }
+  .input::placeholder, .search input::placeholder { color: var(--faint); }
+  .seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--bg-2); border: 1px solid var(--border); border-radius: 11px; }
+  .seg button { border: 0; background: transparent; color: var(--dim); font-weight: 700; font-size: 13px; padding: 7px 11px; border-radius: 8px; display: inline-flex; gap: 6px; align-items: center; }
+  .seg button:hover { color: var(--text); }
+  .seg button.on { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 0 rgba(255,255,255,.04) inset; }
+  .seg .cnt { font-size: 11px; color: var(--faint); background: var(--surface); border-radius: 999px; padding: 1px 7px; }
+  .seg button.on .cnt { color: var(--accent-soft); background: rgba(124,77,255,.15); }
+  select.input { width: auto; padding-right: 28px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  thead th { text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); padding: 11px 14px; background: var(--bg-2); border-bottom: 1px solid var(--border); white-space: nowrap; }
+  tbody td { padding: 13px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: rgba(255,255,255,.015); }
+  .who { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; flex: none; color: #fff; }
+  .who-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .who-wa { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 13px; margin-top: 2px; }
+  .who-wa a { color: var(--dim); text-decoration: none; }
+  .who-wa a:hover { color: var(--green); }
+  .mini { border: 0; background: transparent; color: var(--faint); padding: 2px; border-radius: 6px; display: inline-grid; place-items: center; }
+  .mini:hover { color: var(--text); background: var(--surface-2); }
+  .mini svg { width: 13px; height: 13px; }
+  .muted { color: var(--dim); }
+  .faint { color: var(--faint); }
+  .nowrap { white-space: nowrap; }
+  .id { color: var(--faint); font-size: 12px; }
+
+  .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 4px 10px 4px 8px; border-radius: 999px; white-space: nowrap; }
+  .badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .b-active { color: var(--green); background: rgba(52,211,153,.1); }
+  .b-soon { color: var(--gold); background: rgba(245,185,66,.1); }
+  .b-pending { color: var(--blue); background: rgba(96,165,250,.1); }
+  .b-expired { color: var(--red); background: rgba(248,113,113,.1); }
+
+  .left { min-width: 130px; }
+  .left-top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; }
+  .left-top b { font-size: 13px; }
+  .bar { height: 6px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-soft)); }
+  .bar i.warn { background: linear-gradient(90deg, #f59e0b, var(--gold)); }
+  .bar i.bad { background: var(--red); }
+
+  .actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; }
+  .tablewrap table { min-width: 1080px; }
+  .empty { padding: 48px 20px; text-align: center; color: var(--dim); }
+  .empty svg { width: 36px; height: 36px; color: var(--faint); }
+  .empty h3 { margin: 10px 0 4px; color: var(--text); font-size: 16px; }
+
+  .cards { display: none; }
+  .card { padding: 14px; border-bottom: 1px solid var(--border); }
+  .card:last-child { border-bottom: 0; }
+  .card-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .card-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin: 12px 0; font-size: 13px; }
+  .card-meta dt { color: var(--faint); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+  .card-meta dd { margin: 2px 0 0; }
+  .card .actions { justify-content: stretch; }
+  .card .actions .btn { flex: 1; }
+
+  .foot { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; padding: 12px 14px; border-top: 1px solid var(--border); color: var(--faint); font-size: 12px; background: var(--bg-2); }
+  .foot a { color: var(--accent-soft); text-decoration: none; font-weight: 700; }
+
+  /* login */
+  .login-wrap { min-height: calc(100vh - 140px); display: grid; place-items: center; padding: 20px; }
+  .login { width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 28px; box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+  .login .lock { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; background: rgba(124,77,255,.15); color: var(--accent-soft); margin-bottom: 16px; }
+  .login .lock svg { width: 22px; height: 22px; }
+  .login h1 { font-size: 22px; }
+  label.lbl { display: block; font-size: 13px; font-weight: 700; margin: 18px 0 7px; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--dim); }
+  .check input { accent-color: var(--accent); width: 16px; height: 16px; }
+  .err { color: var(--red); font-size: 13px; font-weight: 600; margin-top: 10px; min-height: 1px; }
+  .hint { font-size: 12px; color: var(--faint); margin-top: 6px; }
+
+  /* modal */
+  .scrim { position: fixed; inset: 0; z-index: 50; background: rgba(3,3,12,.72); backdrop-filter: blur(4px); display: grid; place-items: center; padding: 16px; animation: fade .15s ease; }
+  .modal { width: 100%; max-width: 460px; max-height: calc(100vh - 32px); overflow: auto; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 18px; padding: 22px; box-shadow: 0 30px 80px rgba(0,0,0,.55); animation: pop .18s ease; }
+  .modal h2 { margin: 0; font-size: 18px; }
+  .modal p.sub { margin-top: 6px; }
+  .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 22px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .chip { border: 1px solid var(--border-strong); background: var(--bg-2); border-radius: 999px; padding: 7px 14px; font-weight: 700; font-size: 13px; }
+  .chip.on { border-color: var(--accent); background: rgba(124,77,255,.15); color: #fff; }
+  .preview { margin-top: 14px; padding: 12px; border-radius: 11px; background: var(--bg-2); border: 1px solid var(--border); font-size: 13px; color: var(--dim); }
+  .preview b { color: var(--text); }
+
+  .toasts { position: fixed; z-index: 60; right: 16px; bottom: 16px; display: grid; gap: 8px; max-width: calc(100vw - 32px); }
+  .toast { display: flex; gap: 10px; align-items: center; background: var(--surface-2); border: 1px solid var(--border-strong); border-left: 3px solid var(--green); padding: 11px 14px; border-radius: 11px; font-size: 14px; box-shadow: 0 12px 32px rgba(0,0,0,.4); animation: pop .18s ease; }
+  .toast.bad { border-left-color: var(--red); }
+
+  .skeleton { height: 14px; border-radius: 6px; background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)); background-size: 200% 100%; animation: shimmer 1.2s infinite; }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+  .spin { animation: rot .8s linear infinite; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+
+  @media (max-width: 1080px) { .kpis { grid-template-columns: repeat(3, minmax(0,1fr)); } }
+  @media (max-width: 820px) {
+    .tablewrap { display: none; }
+    .cards { display: block; }
+    .updated { display: none; }
+  }
+  @media (max-width: 640px) {
+    main { padding: 18px 14px 56px; }
+    .topbar-in { padding: 10px 14px; }
+    .kpis { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+    .kpi { padding: 13px; }
+    .kpi-val { font-size: 24px; }
+    .kpi:last-child { grid-column: 1 / -1; }
+    h1 { font-size: 22px; }
+    .hide-sm { display: none; }
+    .seg { width: 100%; }
+    .seg button { flex: 1; justify-content: center; padding: 7px 6px; }
+    .grid2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-hourglass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22"/><path d="M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.38 3.62a1 1 0 0 1 3 3L7.37 18.63a2 2 0 0 1-.86.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.86z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+    <symbol id="i-calplus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><path d="M21 13V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8"/><path d="M3 10h18"/><path d="M16 19h6"/><path d="M19 16v6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="i-msg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  </defs>
+</svg>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="/" title="Ke situs">
+      <span class="brand-mark"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></span>
+      <span>aanjutawan <b>drama</b><small>Dasbor Admin</small></span>
+    </a>
+    <div class="spacer"></div>
+    <span class="updated num" id="updated"></span>
+    <div id="topActions" style="display:none;gap:8px">
+      <button class="btn btn-ghost icon-btn" id="refreshBtn" title="Muat ulang" aria-label="Muat ulang data"><svg><use href="#i-refresh"/></svg></button>
+      <button class="btn" id="lockBtn"><svg><use href="#i-logout"/></svg><span class="hide-sm">Kunci</span></button>
+    </div>
+  </div>
+</header>
+
+<div id="app"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script>
+(() => {
+  "use strict";
+  const TOKEN_KEY = "drama-admin-token";
+  const TZ = "Asia/Jakarta";
+  const DAY = 86400000;
+  const SOON_DAYS = 7;
+  const PERIOD_DAYS = 30;
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const app = $("#app");
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const icon = (id) => `<svg><use href="#i-${id}"/></svg>`;
+  const rupiah = (n) => "Rp" + Number(n || 0).toLocaleString("id-ID");
+  const fmtDate = (ms) => ms == null ? "—" : new Intl.DateTimeFormat("id-ID", { timeZone: TZ, day: "numeric", month: "short", year: "numeric" }).format(ms);
+  const fmtTime = (ms) => ms == null ? "" : new Intl.DateTimeFormat("id-ID", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(ms) + " WIB";
+  const fmtDateTime = (ms) => ms == null ? "—" : `${fmtDate(ms)}, ${fmtTime(ms)}`;
+  const normWa = (raw) => { let d = String(raw || "").replace(/\D/g, ""); if (d.startsWith("0")) d = "62" + d.slice(1); return d; };
+  const prettyWa = (raw) => { const d = String(raw || "").replace(/\D/g, ""); return d.replace(/^(\d{4})(\d{4})(\d+)$/, "$1-$2-$3") || raw; };
+  const initials = (name) => String(name || "?").trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
+  const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+  const avatarBg = (s) => `linear-gradient(135deg, hsl(${hue(s)} 62% 52%), hsl(${(hue(s) + 40) % 360} 62% 40%))`;
+
+  let token = sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY) || null;
+  let data = null;
+  let loading = false;
+  let busy = false;
+  const ui = { q: "", filter: "all", sort: "urgent" };
+
+  // ---------- API ----------
+  async function call(op, extra = {}) {
+    const res = await fetch("/admin-api", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ op, adminToken: token, ...extra }),
+    });
+    let body = null;
+    try { body = await res.json(); } catch {}
+    if (!res.ok) {
+      const err = new Error(body?.error?.message || `Server membalas HTTP ${res.status}.`);
+      err.status = res.status;
+      throw err;
+    }
+    return body.data;
+  }
+
+  // ---------- toasts ----------
+  function toast(msg, bad = false) {
+    const el = document.createElement("div");
+    el.className = "toast" + (bad ? " bad" : "");
+    el.innerHTML = icon(bad ? "alert" : "check") + `<span>${esc(msg)}</span>`;
+    el.querySelector("svg").style.cssText = `width:18px;height:18px;flex:none;color:${bad ? "var(--red)" : "var(--green)"}`;
+    $("#toasts").appendChild(el);
+    setTimeout(() => el.remove(), 3800);
+  }
+
+  // ---------- derived ----------
+  function view(s, now) {
+    let state = s.state;
+    if (state === "active" && s.daysLeft != null && s.daysLeft <= SOON_DAYS) state = "soon";
+    return { ...s, ui: state };
+  }
+  function stats(list, now) {
+    const monthStart = (() => { const p = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit" }).format(now); return Date.parse(p + "-01T00:00:00+07:00"); })();
+    const paid = list.filter((s) => s.state !== "pending");
+    return {
+      total: list.length,
+      active: list.filter((s) => s.state === "active").length,
+      soon: list.filter((s) => s.ui === "soon").length,
+      pending: list.filter((s) => s.state === "pending").length,
+      expired: list.filter((s) => s.state === "expired").length,
+      revenue: paid.reduce((a, s) => a + s.priceIdr, 0),
+      revenueMonth: paid.filter((s) => (s.startsAt ?? s.createdAt) >= monthStart).reduce((a, s) => a + s.priceIdr, 0),
+      paid: paid.length,
+    };
+  }
+  const RANK = { pending: 0, soon: 1, active: 2, expired: 3 };
+  function filtered(list) {
+    const q = ui.q.trim().toLowerCase();
+    const qd = q.replace(/\D/g, "");
+    let out = list.filter((s) => {
+      if (ui.filter === "pending" && s.ui !== "pending") return false;
+      if (ui.filter === "active" && !(s.ui === "active" || s.ui === "soon")) return false;
+      if (ui.filter === "soon" && s.ui !== "soon") return false;
+      if (ui.filter === "expired" && s.ui !== "expired") return false;
+      if (!q) return true;
+      return s.name.toLowerCase().includes(q) || (qd && (s.whatsapp.replace(/\D/g, "").includes(qd) || normWa(s.whatsapp).includes(qd))) || (s.paymentMethod || "").toLowerCase().includes(q);
+    });
+    const by = {
+      urgent: (a, b) => RANK[a.ui] - RANK[b.ui] || (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity) || b.id - a.id,
+      newest: (a, b) => b.createdAt - a.createdAt,
+      expiry: (a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity),
+      name: (a, b) => a.name.localeCompare(b.name, "id"),
+    }[ui.sort];
+    return out.sort(by);
+  }
+
+  // ---------- rendering ----------
+  function badge(s) {
+    if (s.ui === "pending") return `<span class="badge b-pending">Menunggu</span>`;
+    if (s.ui === "expired") return `<span class="badge b-expired">Berakhir</span>`;
+    if (s.ui === "soon") return `<span class="badge b-soon">Segera habis</span>`;
+    return `<span class="badge b-active">Aktif</span>`;
+  }
+  function remaining(s) {
+    if (s.ui === "pending") return `<span class="faint">Belum aktif</span>`;
+    if (s.ui === "expired") {
+      const ago = Math.max(1, Math.floor((data.now - s.expiresAt) / DAY));
+      return `<div class="left"><div class="left-top"><b style="color:var(--red)">Habis</b><span class="faint">${ago} hari lalu</span></div><div class="bar"><i class="bad" style="width:100%"></i></div></div>`;
+    }
+    const total = Math.max(s.daysLeft, s.startsAt && s.expiresAt ? Math.max(1, Math.round((s.expiresAt - s.startsAt) / DAY)) : PERIOD_DAYS);
+    const pct = Math.max(3, Math.min(100, (s.daysLeft / total) * 100));
+    return `<div class="left"><div class="left-top"><b class="num">${s.daysLeft} hari</b><span class="faint num">dari ${total}</span></div><div class="bar"><i class="${s.ui === "soon" ? "warn" : ""}" style="width:${pct}%"></i></div></div>`;
+  }
+  function waLink(s, text) {
+    const t = text ? `?text=${encodeURIComponent(text)}` : "";
+    return `https://wa.me/${normWa(s.whatsapp)}${t}`;
+  }
+  function reminderText(s) {
+    if (s.ui === "pending") return `Halo ${s.name}, terima kasih sudah berlangganan aanjutawan drama. Pembayaran kamu sedang kami cek ya.`;
+    if (s.ui === "expired") return `Halo ${s.name}, langganan aanjutawan drama kamu sudah berakhir pada ${fmtDate(s.expiresAt)}. Mau diperpanjang? Biayanya Rp35.000 untuk 30 hari.`;
+    if (s.ui === "soon") return `Halo ${s.name}, langganan aanjutawan drama kamu akan berakhir ${fmtDate(s.expiresAt)} (${s.daysLeft} hari lagi). Mau diperpanjang? Biayanya Rp35.000 untuk 30 hari.`;
+    return `Halo ${s.name}, langganan aanjutawan drama kamu aktif sampai ${fmtDate(s.expiresAt)}. Login di drama.aanjutawan.pro pakai nomor WhatsApp ini ya.`;
+  }
+  function actionButtons(s) {
+    const b = [];
+    if (s.state === "pending") b.push(`<button class="btn btn-primary btn-sm" data-act="approve" data-id="${s.id}">${icon("check")}Setujui</button>`);
+    else b.push(`<button class="btn btn-sm" data-act="extend" data-id="${s.id}" title="Perpanjang">${icon("calplus")}Perpanjang</button>`);
+    b.push(`<a class="btn btn-sm icon-btn" href="${esc(waLink(s, reminderText(s)))}" target="_blank" rel="noopener" title="Kirim pesan WhatsApp" aria-label="Kirim pesan WhatsApp ke ${esc(s.name)}">${icon("msg")}</a>`);
+    b.push(`<button class="btn btn-sm icon-btn" data-act="edit" data-id="${s.id}" title="Ubah data" aria-label="Ubah data ${esc(s.name)}">${icon("edit")}</button>`);
+    b.push(`<button class="btn btn-danger btn-sm icon-btn" data-act="delete" data-id="${s.id}" title="${s.state === "pending" ? "Tolak / hapus" : "Hapus"}" aria-label="Hapus ${esc(s.name)}">${icon("trash")}</button>`);
+    return b.join("");
+  }
+  function who(s) {
+    return `<div class="who"><span class="avatar" style="background:${avatarBg(s.name + s.id)}">${esc(initials(s.name))}</span>
+      <div style="min-width:0"><div class="who-name">${esc(s.name)}</div>
+      <div class="who-wa num"><a href="${esc(waLink(s))}" target="_blank" rel="noopener" title="Buka chat WhatsApp">${esc(prettyWa(s.whatsapp))}</a>
+      <button class="mini" data-act="copy" data-id="${s.id}" title="Salin nomor" aria-label="Salin nomor ${esc(s.name)}">${icon("copy")}</button></div></div></div>`;
+  }
+
+  function renderLogin(message) {
+    $("#topActions").style.display = "none";
+    $("#updated").textContent = "";
+    app.innerHTML = `<div class="login-wrap"><form class="login" id="loginForm" novalidate>
+      <div class="lock">${icon("lock")}</div>
+      <h1>Masuk ke dasbor</h1>
+      <p class="sub">Kelola pelanggan dan langganan aanjutawan drama. Gunakan token admin yang sama dengan halaman Admin di situs.</p>
+      <label class="lbl" for="tok">Token admin</label>
+      <input class="input" id="tok" type="password" autocomplete="current-password" placeholder="Masukkan token admin" autofocus />
+      <label class="check"><input type="checkbox" id="remember" /> Ingat di perangkat ini</label>
+      <p class="err" id="loginErr">${esc(message || "")}</p>
+      <button class="btn btn-primary" style="width:100%;min-height:44px;margin-top:8px" type="submit" id="loginBtn">Masuk</button>
+      <p class="hint">Lupa token? Token disimpan di database situs dan tidak bisa ditampilkan ulang.</p>
+    </form></div>`;
+    $("#loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const v = $("#tok").value.trim();
+      if (!v) { $("#loginErr").textContent = "Isi token admin dulu."; return; }
+      $("#loginBtn").disabled = true; $("#loginBtn").textContent = "Memeriksa…";
+      token = v;
+      try {
+        data = await call("list");
+        sessionStorage.setItem(TOKEN_KEY, v);
+        if ($("#remember").checked) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY);
+        render();
+      } catch (err) {
+        token = null;
+        $("#loginBtn").disabled = false; $("#loginBtn").textContent = "Masuk";
+        $("#loginErr").textContent = err.status === 401 ? "Token admin salah." : err.message;
+      }
+    });
+  }
+
+  function renderSkeleton() {
+    app.innerHTML = `<main><div class="kpis">${Array.from({ length: 5 }, () => `<div class="kpi"><div class="skeleton" style="width:60%"></div><div class="skeleton" style="width:40%;height:28px;margin-top:14px"></div></div>`).join("")}</div>
+      <div class="panel" style="padding:18px">${Array.from({ length: 5 }, () => `<div class="skeleton" style="margin:14px 0"></div>`).join("")}</div></main>`;
+  }
+
+  function render() {
+    if (!token) return renderLogin();
+    if (!data) return renderSkeleton();
+    $("#topActions").style.display = "flex";
+    $("#updated").textContent = "Diperbarui " + fmtTime(data.now);
+    const list = data.subscriptions.map((s) => view(s, data.now));
+    const st = stats(list, data.now);
+    const rows = filtered(list);
+    const count = { all: list.length, pending: st.pending, active: st.active, soon: st.soon, expired: st.expired };
+    const kpi = (key, tone, ico, label, value, foot, alert) => `
+      <button class="kpi tone-${tone}${ui.filter === key ? " on" : ""}${alert ? " alert" : ""}" data-filter="${key}">
+        <div class="kpi-top"><span>${label}</span><span class="kpi-ico">${icon(ico)}</span></div>
+        <div class="kpi-val num">${value}</div><div class="kpi-foot">${foot}</div></button>`;
+    const segBtn = (key, label) => `<button class="${ui.filter === key ? "on" : ""}" data-filter="${key}">${label}<span class="cnt num">${count[key]}</span></button>`;
+
+    app.innerHTML = `<main>
+      <div class="page-head">
+        <div><h1>Pelanggan</h1><p class="sub">${st.total} pesanan tercatat · ${data.sessions} sesi login aktif · harga Rp35.000 / 30 hari</p></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="exportBtn">${icon("download")}Ekspor CSV</button>
+          <button class="btn btn-primary" id="addBtn">${icon("plus")}Tambah pelanggan</button>
+        </div>
+      </div>
+
+      <div class="kpis">
+        ${kpi("active", "green", "check", "Aktif", st.active, st.active ? `${st.active - st.soon} aman · ${st.soon} segera habis` : "Belum ada langganan aktif")}
+        ${kpi("pending", "blue", "clock", "Menunggu", st.pending, st.pending ? "Perlu dicek pembayarannya" : "Tidak ada antrean", st.pending > 0)}
+        ${kpi("soon", "gold", "hourglass", "Habis ≤ 7 hari", st.soon, st.soon ? "Ingatkan untuk perpanjang" : "Tidak ada", st.soon > 0)}
+        ${kpi("expired", "red", "x", "Berakhir", st.expired, st.expired ? "Peluang perpanjangan" : "Tidak ada")}
+        <div class="kpi tone-violet"><div class="kpi-top"><span>Pendapatan</span><span class="kpi-ico">${icon("wallet")}</span></div>
+          <div class="kpi-val num">${rupiah(st.revenue)}</div><div class="kpi-foot num">${rupiah(st.revenueMonth)} bulan ini · ${st.paid} pembayaran</div></div>
+      </div>
+
+      ${st.pending ? `<div class="banner">${icon("alert")}<span><b>${st.pending} pesanan</b> menunggu persetujuan. Cek bukti transfer di WhatsApp, lalu klik <b>Setujui</b>.</span><span class="spacer"></span><button class="btn btn-sm" data-filter="pending">Lihat</button></div>` : ""}
+      ${!data.apiKeyConfigured ? `<div class="banner">${icon("alert")}<span>Kunci API DramaBuzz belum diatur, jadi katalog tidak bisa dimuat.</span><span class="spacer"></span><a class="btn btn-sm" href="/#admin">Atur</a></div>` : ""}
+
+      <section class="panel">
+        <div class="toolbar">
+          <label class="search"><span class="sr">Cari pelanggan</span>${icon("search")}<input id="q" type="search" placeholder="Cari nama, nomor WA, atau metode…" value="${esc(ui.q)}" autocomplete="off" /></label>
+          <div class="seg" role="tablist">${segBtn("all", "Semua")}${segBtn("pending", "Menunggu")}${segBtn("active", "Aktif")}${segBtn("soon", "Segera habis")}${segBtn("expired", "Berakhir")}</div>
+          <select class="input" id="sort" aria-label="Urutkan">
+            <option value="urgent"${ui.sort === "urgent" ? " selected" : ""}>Urut: Prioritas</option>
+            <option value="expiry"${ui.sort === "expiry" ? " selected" : ""}>Urut: Paling cepat habis</option>
+            <option value="newest"${ui.sort === "newest" ? " selected" : ""}>Urut: Terbaru</option>
+            <option value="name"${ui.sort === "name" ? " selected" : ""}>Urut: Nama A–Z</option>
+          </select>
+        </div>
+        ${rows.length === 0 ? `<div class="empty">${icon(list.length ? "search" : "inbox")}<h3>${list.length ? "Tidak ada yang cocok" : "Belum ada pelanggan"}</h3><p>${list.length ? "Coba kata kunci atau filter lain." : "Pesanan baru dari halaman langganan akan muncul di sini."}</p></div>` : `
+        <div class="tablewrap" style="overflow-x:auto"><table>
+          <thead><tr><th>Pelanggan</th><th>Status</th><th>Metode</th><th>Dipesan</th><th>Mulai</th><th>Berakhir</th><th>Sisa waktu</th><th style="text-align:right">Aksi</th></tr></thead>
+          <tbody>${rows.map((s) => `<tr>
+            <td>${who(s)}</td>
+            <td>${badge(s)}</td>
+            <td class="muted">${esc(s.paymentMethod || "—")}</td>
+            <td class="nowrap"><div>${fmtDate(s.createdAt)}</div><div class="faint num" style="font-size:12px">${fmtTime(s.createdAt)}</div></td>
+            <td class="nowrap muted">${fmtDate(s.startsAt)}</td>
+            <td class="nowrap"><div>${fmtDate(s.expiresAt)}</div><div class="faint num" style="font-size:12px">${fmtTime(s.expiresAt)}</div></td>
+            <td>${remaining(s)}</td>
+            <td><div class="actions">${actionButtons(s)}</div></td>
+          </tr>`).join("")}</tbody>
+        </table></div>
+        <div class="cards">${rows.map((s) => `<div class="card">
+          <div class="card-row">${who(s)}${badge(s)}</div>
+          <dl class="card-meta">
+            <div><dt>Metode</dt><dd>${esc(s.paymentMethod || "—")}</dd></div>
+            <div><dt>Dipesan</dt><dd>${fmtDate(s.createdAt)}</dd></div>
+            <div><dt>Berakhir</dt><dd>${fmtDateTime(s.expiresAt)}</dd></div>
+            <div><dt>Sisa</dt><dd>${remaining(s)}</dd></div>
+          </dl>
+          <div class="actions">${actionButtons(s)}</div>
+        </div>`).join("")}</div>`}
+        <div class="foot"><span>Menampilkan ${rows.length} dari ${list.length} pesanan · Waktu dalam WIB</span><a href="/#admin">Pengaturan API &amp; halaman admin lama →</a></div>
+      </section>
+    </main>`;
+
+    const q = $("#q");
+    q.addEventListener("input", () => { ui.q = q.value; const pos = q.selectionStart; render(); const nq = $("#q"); nq.focus(); nq.setSelectionRange(pos, pos); });
+    $("#sort").addEventListener("change", (e) => { ui.sort = e.target.value; render(); });
+    $("#addBtn").addEventListener("click", () => openForm(null));
+    $("#exportBtn").addEventListener("click", () => exportCsv(list));
+  }
+
+  // ---------- events (delegated) ----------
+  app.addEventListener("click", (e) => {
+    const f = e.target.closest("[data-filter]");
+    if (f) { ui.filter = ui.filter === f.dataset.filter && f.classList.contains("kpi") ? "all" : f.dataset.filter; render(); return; }
+    const a = e.target.closest("[data-act]");
+    if (!a || busy) return;
+    const s = data?.subscriptions.map((x) => view(x, data.now)).find((x) => x.id === Number(a.dataset.id));
+    if (!s) return;
+    const act = a.dataset.act;
+    if (act === "copy") { navigator.clipboard?.writeText(s.whatsapp).then(() => toast("Nomor disalin.")); return; }
+    if (act === "approve") return confirmApprove(s);
+    if (act === "extend") return openExtend(s);
+    if (act === "edit") return openForm(s);
+    if (act === "delete") return confirmDelete(s);
+  });
+
+  async function mutate(op, args, okMsg) {
+    busy = true;
+    try {
+      await call(op, args);
+      toast(okMsg);
+      closeModal();
+      await refresh(true);
+    } catch (err) {
+      if (err.status === 401) { logout("Token admin tidak lagi berlaku. Masuk lagi."); return; }
+      const m = $("#modalErr"); if (m) m.textContent = err.message; else toast(err.message, true);
+    } finally {
+      busy = false;
+      document.querySelectorAll(".modal button").forEach((b) => (b.disabled = false));
+    }
+  }
+
+  // ---------- modals ----------
+  function modal(html, onReady) {
+    closeModal();
+    const el = document.createElement("div");
+    el.className = "scrim"; el.id = "scrim";
+    el.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+    el.addEventListener("click", (e) => { if (e.target === el && !busy) closeModal(); });
+    document.body.appendChild(el);
+    el.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => !busy && closeModal()));
+    onReady?.(el);
+    (el.querySelector("[autofocus]") || el.querySelector("input, button.btn-primary, button.btn-danger-solid"))?.focus();
+  }
+  function closeModal() { $("#scrim")?.remove(); }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !busy) closeModal(); });
+  const lockButtons = () => document.querySelectorAll(".modal button").forEach((b) => (b.disabled = true));
+
+  function confirmApprove(s) {
+    const exp = data.now + PERIOD_DAYS * DAY;
+    modal(`<h2>Setujui pesanan?</h2>
+      <p class="sub">Pastikan pembayaran <b>${esc(s.name)}</b> (${esc(prettyWa(s.whatsapp))}) lewat <b>${esc(s.paymentMethod || "—")}</b> sudah masuk.</p>
+      <div class="preview">Langganan aktif mulai sekarang sampai <b>${fmtDateTime(exp)}</b> (30 hari).</div>
+      <p class="err" id="modalErr"></p>
+      <div class="modal-actions"><button class="btn" data-close>Batal</button><button class="btn btn-primary" id="go">${icon("check")}Setujui &amp; aktifkan</button></div>`,
+      (el) => el.querySelector("#go").addEventListener("click", () => { lockButtons(); mutate("approve", { id: s.id }, `Langganan ${s.name} aktif 30 hari.`); }));
+  }
+
+  function openExtend(s) {
+    let days = 30;
+    const base = () => (s.state === "active" && s.expiresAt > data.now ? s.expiresAt : data.now);
+    const preview = () => `${s.ui === "expired" ? "Langganan diaktifkan lagi mulai sekarang" : `Berakhir sekarang: <b>${fmtDateTime(s.expiresAt)}</b>`}<br/>Berakhir baru: <b>${fmtDateTime(base() + days * DAY)}</b>`;
+    modal(`<h2>Perpanjang langganan</h2>
+      <p class="sub">${esc(s.name)} · ${esc(prettyWa(s.whatsapp))}</p>
+      <div class="chips">${[7, 30, 60, 90].map((d) => `<button class="chip${d === 30 ? " on" : ""}" data-days="${d}">+${d} hari</button>`).join("")}</div>
+      <label class="lbl" for="days">Atau jumlah hari lain</label>
+      <input class="input num" id="days" type="number" min="1" max="3660" value="30" inputmode="numeric" />
+      <div class="preview" id="pv">${preview()}</div>
+      <p class="err" id="modalErr"></p>
+      <div class="modal-actions"><button class="btn" data-close>Batal</button><button class="btn btn-primary" id="go">${icon("calplus")}Perpanjang</button></div>`,
+      (el) => {
+        const sync = () => { el.querySelector("#pv").innerHTML = preview(); el.querySelectorAll(".chip").forEach((c) => c.classList.toggle("on", Number(c.dataset.days) === days)); };
+        el.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => { days = Number(c.dataset.days); el.querySelector("#days").value = days; sync(); }));
+        el.querySelector("#days").addEventListener("input", (e) => { const v = Number(e.target.value); if (Number.isInteger(v) && v > 0) { days = v; sync(); } });
+        el.querySelector("#go").addEventListener("click", () => {
+          if (!Number.isInteger(days) || days < 1 || days > 3660) { el.querySelector("#modalErr").textContent = "Jumlah hari harus 1–3660."; return; }
+          lockButtons(); mutate("extend", { id: s.id, days }, `Langganan ${s.name} diperpanjang ${days} hari.`);
+        });
+      });
+  }
+
+  function toLocalInput(ms) {
+    if (ms == null) return "";
+    const p = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(ms);
+    const g = (t) => p.find((x) => x.type === t).value;
+    return `${g("year")}-${g("month")}-${g("day")}T${g("hour")}:${g("minute")}`;
+  }
+  const METHODS = ["QRIS", "Seabank", "Bank BCA", "Bank BRI", "Bank Mandiri", "GoPay", "OVO", "DANA", "ShopeePay"];
+
+  function openForm(s) {
+    const isNew = !s;
+    const canDate = !isNew && s.state !== "pending";
+    modal(`<h2>${isNew ? "Tambah pelanggan" : "Ubah data pelanggan"}</h2>
+      <p class="sub">${isNew ? "Untuk pelanggan yang bayar lewat WhatsApp tanpa mengisi formulir di situs." : `Pesanan #${s.id}`}</p>
+      <form id="f" novalidate>
+        <label class="lbl" for="fn">Nama</label>
+        <input class="input" id="fn" maxlength="80" value="${esc(s?.name || "")}" autofocus />
+        <label class="lbl" for="fw">Nomor WhatsApp</label>
+        <input class="input num" id="fw" maxlength="20" inputmode="tel" placeholder="0812…" value="${esc(s?.whatsapp || "")}" />
+        <p class="hint">Pelanggan login memakai nomor ini.</p>
+        <label class="lbl" for="fm">Metode pembayaran</label>
+        <input class="input" id="fm" maxlength="40" list="methods" value="${esc(s?.paymentMethod || "")}" placeholder="QRIS, Seabank, …" />
+        <datalist id="methods">${METHODS.map((m) => `<option value="${m}">`).join("")}</datalist>
+        ${isNew ? `<div class="grid2">
+          <div><label class="lbl" for="fs">Status</label><select class="input" id="fs" style="width:100%"><option value="1">Aktif sekarang</option><option value="0">Menunggu persetujuan</option></select></div>
+          <div><label class="lbl" for="fd">Durasi (hari)</label><input class="input num" id="fd" type="number" min="1" max="3660" value="30" /></div></div>`
+        : canDate ? `<label class="lbl" for="fe">Berakhir (WIB)</label><input class="input num" id="fe" type="datetime-local" value="${toLocalInput(s.expiresAt)}" />
+          <p class="hint">Mulai ${fmtDateTime(s.startsAt)}. Untuk menambah hari, lebih mudah pakai tombol Perpanjang.</p>`
+        : `<p class="hint" style="margin-top:14px">Tanggal berakhir diatur otomatis saat pesanan disetujui.</p>`}
+        <p class="err" id="modalErr"></p>
+        <div class="modal-actions"><button type="button" class="btn" data-close>Batal</button><button type="submit" class="btn btn-primary">${isNew ? icon("plus") + "Tambah" : "Simpan perubahan"}</button></div>
+      </form>`,
+      (el) => el.querySelector("#f").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const name = el.querySelector("#fn").value.trim();
+        const whatsapp = el.querySelector("#fw").value.trim();
+        const paymentMethod = el.querySelector("#fm").value.trim();
+        const err = el.querySelector("#modalErr");
+        if (name.length < 2) { err.textContent = "Nama minimal 2 huruf."; return; }
+        if (normWa(whatsapp).length < 9) { err.textContent = "Nomor WhatsApp tidak valid."; return; }
+        if (isNew) {
+          const dup = data.subscriptions.find((x) => normWa(x.whatsapp) === normWa(whatsapp) && x.state !== "expired");
+          if (dup && !el.dataset.dupOk) { err.textContent = `Nomor ini sudah dipakai ${dup.name} (${dup.state === "pending" ? "menunggu" : "aktif"}). Lebih baik perpanjang pesanan itu. Klik Tambah sekali lagi kalau tetap ingin membuat pesanan baru.`; el.dataset.dupOk = "1"; return; }
+          const days = Number(el.querySelector("#fd").value);
+          if (!Number.isInteger(days) || days < 1 || days > 3660) { err.textContent = "Durasi harus 1–3660 hari."; return; }
+          lockButtons();
+          mutate("create", { name, whatsapp, paymentMethod, days, activate: el.querySelector("#fs").value === "1" }, `${name} ditambahkan.`);
+        } else {
+          const args = { id: s.id, name, whatsapp, paymentMethod };
+          if (canDate) {
+            const v = el.querySelector("#fe").value;
+            if (!v) { err.textContent = "Isi tanggal berakhir."; return; }
+            const ms = Date.parse(v + ":00+07:00");
+            if (!Number.isFinite(ms)) { err.textContent = "Tanggal berakhir tidak valid."; return; }
+            args.expiresAt = new Date(ms).toISOString();
+          }
+          lockButtons();
+          mutate("update", args, `Data ${name} disimpan.`);
+        }
+      }));
+  }
+
+  function confirmDelete(s) {
+    const what = s.state === "pending" ? "Tolak dan hapus pesanan ini?" : s.ui === "expired" ? "Hapus pesanan yang sudah berakhir?" : "Hapus langganan aktif?";
+    modal(`<h2>${what}</h2>
+      <p class="sub"><b>${esc(s.name)}</b> · ${esc(prettyWa(s.whatsapp))}</p>
+      <div class="preview" style="border-color:rgba(248,113,113,.4)">${s.state === "active" && s.ui !== "expired" ? `Akses pelanggan langsung dicabut (sisa ${s.daysLeft} hari). ` : ""}Pesanan dihapus permanen dan tidak bisa dikembalikan.</div>
+      <p class="err" id="modalErr"></p>
+      <div class="modal-actions"><button class="btn" data-close>Batal</button><button class="btn btn-danger-solid" id="go">${icon("trash")}Ya, hapus</button></div>`,
+      (el) => el.querySelector("#go").addEventListener("click", () => { lockButtons(); mutate("delete", { id: s.id }, `Pesanan ${s.name} dihapus.`); }));
+  }
+
+  // ---------- export ----------
+  function exportCsv(list) {
+    const label = { pending: "Menunggu", active: "Aktif", soon: "Aktif (segera habis)", expired: "Berakhir" };
+    const iso = (ms) => (ms == null ? "" : toLocalInput(ms).replace("T", " "));
+    const rows = [["ID", "Nama", "WhatsApp", "Metode", "Harga", "Status", "Dipesan (WIB)", "Mulai (WIB)", "Berakhir (WIB)", "Sisa hari"]];
+    for (const s of filtered(list)) rows.push([s.id, s.name, s.whatsapp, s.paymentMethod || "", s.priceIdr, label[s.ui], iso(s.createdAt), iso(s.startsAt), iso(s.expiresAt), s.daysLeft ?? ""]);
+    const csv = "\ufeff" + rows.map((r) => r.map((v) => { const t = String(v); return /[",\n;]/.test(t) || /^[=+\-@]/.test(t) ? `"${t.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : t; }).join(",")).join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = `pelanggan-drama-${toLocalInput(Date.now()).slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  // ---------- lifecycle ----------
+  async function refresh(silent) {
+    if (loading) return;
+    loading = true;
+    const btn = $("#refreshBtn svg"); btn?.classList.add("spin");
+    try {
+      data = await call("list");
+      render();
+    } catch (err) {
+      if (err.status === 401) logout("Token admin salah atau sudah diganti. Masuk lagi.");
+      else if (!silent || !data) { if (!data) renderLogin(err.message); else toast(err.message, true); }
+    } finally {
+      loading = false;
+      $("#refreshBtn svg")?.classList.remove("spin");
+    }
+  }
+  function logout(msg) {
+    token = null; data = null;
+    sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY);
+    closeModal();
+    renderLogin(msg);
+  }
+  $("#refreshBtn").addEventListener("click", () => refresh(false));
+  $("#lockBtn").addEventListener("click", () => logout());
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && token && data && !$("#scrim")) refresh(true); });
+  setInterval(() => { if (!document.hidden && token && data && !$("#scrim") && !busy) refresh(true); }, 60000);
+
+  render();
+  if (token) refresh(false);
+})();
+</script>
+</body>
+</html>
