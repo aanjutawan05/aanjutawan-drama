@@ -50,7 +50,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import http from "node:http";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -65,9 +65,23 @@ const DRIZZLE_DIR = path.join(ROOT, "drizzle");
 // ---------------------------------------------------------------------------
 
 const PORT = Number(process.env.PORT || 3000);
-const STORAGE_DIR = path.resolve(
+// A data folder inside a web root is wiped whenever that site is
+// redeployed (that is how every customer record was lost on 2026-12-20,
+// when aanjutawan.pro was redeployed and took public_html/drama/data with
+// it). Such a STORAGE_DIR is therefore never used: the data lives in
+// SAFE_STORAGE_DIR (default ~/drama-data) instead, outside every web root.
+// The account's real home comes from the passwd entry: under Hostinger's
+// lsnode, $HOME points at the site folder, not the account home.
+const SAFE_STORAGE_DIR = path.resolve(
+  process.env.SAFE_STORAGE_DIR || path.join(userInfo().homedir, "drama-data"),
+);
+const REQUESTED_STORAGE_DIR = path.resolve(
   process.env.STORAGE_DIR || path.join(ROOT, "data"),
 );
+const STORAGE_DIR_IS_UNSAFE =
+  REQUESTED_STORAGE_DIR.split(path.sep).includes("public_html") ||
+  REQUESTED_STORAGE_DIR.startsWith(ROOT + path.sep);
+const STORAGE_DIR = STORAGE_DIR_IS_UNSAFE ? SAFE_STORAGE_DIR : REQUESTED_STORAGE_DIR;
 const DB_PATH = path.join(STORAGE_DIR, "app.db");
 const BLOBS_DIR = path.join(STORAGE_DIR, "blobs");
 const BLOB_INDEX_PATH = path.join(BLOBS_DIR, "index.sqlite");
@@ -855,6 +869,12 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, "0.0.0.0", () => {
   log(`aanjutawan drama listening on 0.0.0.0:${PORT} (NODE_ENV=${NODE_ENV})`);
   log(`storage: ${STORAGE_DIR} | db: ${DB_PATH}`);
+  if (STORAGE_DIR_IS_UNSAFE) {
+    log(
+      `WARNING: STORAGE_DIR ${REQUESTED_STORAGE_DIR} is inside a web root or the app folder ` +
+        `(wiped on redeploy); using ${STORAGE_DIR} instead. Set STORAGE_DIR to ${SAFE_STORAGE_DIR} to silence this.`,
+    );
+  }
   log(`key configured: ${keyConfigured} | admin token configured: ${Boolean(ADMIN_TOKEN)}`);
   if (!ADMIN_TOKEN) {
     log("WARNING: ADMIN_TOKEN is empty — saveApiKey/removeApiKey/confirmSubscriptionPaid will always return 403.");

@@ -51,7 +51,7 @@ pernah menulis nilai ini di file/chat/laporan):
 | Variabel | Nilai |
 | --- | --- |
 | `DRAMA_BUZZ_API_KEY` | Kunci DramaBuzz (tanpa spasi). Di-seed ke `app.db` bila DB kosong. |
-| `STORAGE_DIR` | Path absolut folder data, contoh `/home/u877205344/drama.aanjutawan.pro/data` (sesuaikan username/path dari hPanel). |
+| `STORAGE_DIR` | Path absolut folder data **di luar folder web mana pun**: `/home/u877205344/drama-data`. Folder di dalam `public_html` atau di dalam folder aplikasi ikut terhapus saat deploy ulang; `server.mjs` menolaknya dan otomatis memakai `~/drama-data`. |
 | `FFMPEG_PATH` | `./vendor/ffmpeg` (relatif terhadap folder aplikasi; sudah termasuk di paket). |
 | `ADMIN_TOKEN` | String acak panjang (32+ karakter). Dipakai untuk header `x-admin-token` pada aksi `saveApiKey` / `removeApiKey`. BUKAN token halaman Admin (lihat catatan di bawah). |
 | `NODE_ENV` | `production` |
